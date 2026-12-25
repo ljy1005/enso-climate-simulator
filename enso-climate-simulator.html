@@ -1,0 +1,3588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="基于 NOAA CPC ONI 标准与 IPCC AR6 典型遥相关模态的厄尔尼诺/拉尼娜全球气候影响交互模拟器（ECharts 5 等距圆柱世界地图 + Three.js 3D 地球联动）">
+  <title>厄尔尼诺/拉尼娜现象全球气候影响模拟器</title>
+  <style>
+:root {
+  --bg: #edf2f7;
+  --card: #ffffff;
+  --border: #d6dfea;
+  --border-soft: #e6ecf3;
+  --text: #0f172a;
+  --muted: #526075;
+  --accent: #1d4ed8;
+  --red: #dc2626;
+  --blue: #2563eb;
+  --teal: #0d9488;
+  --brown: #b45309;
+  --panel-w: 384px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+body {
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+.mono { font-family: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-variant-numeric: tabular-nums; }
+button, select, input { font-family: inherit; }
+
+/* 顶部标题区 */
+.app-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  padding: 10px 20px 10px 20px; background: #ffffff; border-bottom: 1px solid var(--border);
+}
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brand-logo {
+  width: 44px; height: 44px; border-radius: 11px; flex: 0 0 auto;
+  background: linear-gradient(145deg, #1e40af, #0ea5e9); display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22);
+}
+h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: 0.4px; color: #0b1526; line-height: 1.25; }
+.subtitle { margin-top: 5px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--muted); }
+.subtitle strong.num { font-size: 15px; color: #0f172a; }
+.state-badge {
+  display: inline-block; padding: 1px 10px; border-radius: 999px; font-weight: 700; font-size: 12.5px; line-height: 1.55;
+  border: 1px solid transparent;
+}
+.state-badge.neutral { background: #e8edf4; color: #334155; border-color: #d3dce8; }
+.state-badge.elnino { background: #fee2e2; color: #b91c1c; border-color: #fecaca; }
+.state-badge.lanina { background: #dbeafe; color: #1d4ed8; border-color: #bfdbfe; }
+.state-badge.elnino.strong { background: #dc2626; color: #ffffff; border-color: #b91c1c; }
+.state-badge.lanina.strong { background: #1d4ed8; color: #ffffff; border-color: #1e40af; }
+.season-chip {
+  background: #f1f5f9; color: #334155; padding: 1px 8px; border-radius: 5px; font-size: 12px; border: 1px solid #e2e8f0;
+}
+.sub-sep { color: #cbd5e1; }
+.header-meter { width: 396px; flex: 0 0 auto; }
+.hm-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+.hm-labels .l-cold { color: #1d4ed8; } .hm-labels .l-warm { color: #dc2626; }
+.hm-track-wrap { position: relative; height: 16px; }
+.hm-track {
+  position: absolute; left: 0; right: 0; top: 3px; height: 10px; border-radius: 4px; border: 1px solid rgba(100,116,139,0.3);
+  background: linear-gradient(90deg,
+    #1e3a8a 0%, #1e3a8a 12.5%,
+    #60a5fa 12.5%, #60a5fa 25%,
+    #bfdbfe 25%, #bfdbfe 37.5%,
+    #e2e8f0 37.5%, #e2e8f0 62.5%,
+    #fecaca 62.5%, #fecaca 75%,
+    #f87171 75%, #f87171 87.5%,
+    #b91c1c 87.5%, #b91c1c 100%);
+}
+.hm-pointer {
+  position: absolute; top: 0px; width: 3px; height: 16px; background: #0f172a; border-radius: 2px; transform: translateX(-50%);
+  box-shadow: 0 0 0 1.5px #ffffff; left: 50%;
+}
+.hm-ticks { display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-top: 3px; }
+
+/* 主工作区：地图 + 固定宽度右侧控制面板（主区域高度 75vh） */
+.workspace {
+  height: 75vh; min-height: 640px;
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--panel-w);
+  border-bottom: 1px solid var(--border); background: #f1f5f9;
+}
+.map-stage { position: relative; overflow: hidden; background: #f3f6fa; min-width: 0; }
+#worldMap { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.map-toolbar {
+  position: absolute; top: 10px; left: 12px; z-index: 40;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(8px);
+  border: 1px solid rgba(148, 163, 184, 0.42); border-radius: 10px; padding: 5px 6px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.09); max-width: calc(100% - 24px);
+}
+.seg-group { display: flex; background: #eef2f7; border-radius: 7px; padding: 2px; gap: 1px; }
+.seg-btn {
+  border: none; background: transparent; color: #475569; font-size: 12px; font-weight: 600;
+  padding: 4px 9px; border-radius: 5px; cursor: pointer; transition: all 0.15s;
+}
+.seg-btn:hover { color: #0f172a; }
+.seg-btn.active { background: #1d4ed8; color: #ffffff; box-shadow: 0 1px 4px rgba(29,78,216,0.28); }
+.tb-select, .tb-btn {
+  border: 1px solid #cbd5e1; background: #ffffff; color: #1e293b; border-radius: 7px;
+  font-size: 12px; font-weight: 600; padding: 4px 8px; height: 29px; cursor: pointer;
+}
+.tb-select:hover, .tb-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
+.tb-btn.primary-light { color: #1d4ed8; border-color: #bfdbfe; background: #eff6ff; }
+
+/* 3D 地球卡片 */
+.globe-card {
+  position: absolute; top: 52px; left: 12px; width: 316px; height: 264px; z-index: 25;
+  display: flex; flex-direction: column;
+  background: radial-gradient(circle at 50% 42%, #16325c 0%, #0a1830 68%, #060f20 100%);
+  border: 1px solid rgba(96, 165, 250, 0.36); border-radius: 12px; overflow: hidden;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22); color: #e2e8f0;
+}
+.view-2d .globe-card { display: none; }
+.view-3d .globe-card { inset: 50px 10px 10px 10px; width: auto; height: auto; }
+.globe-card.collapsed { height: 38px !important; }
+.globe-card.collapsed .globe-body, .globe-card.collapsed .globe-foot { display: none; }
+.globe-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 6px 9px; background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(148,163,184,0.16);
+  flex: 0 0 auto; min-height: 36px;
+}
+.globe-title { font-size: 12px; font-weight: 700; color: #e0f2fe; display: flex; align-items: center; gap: 6px; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px #34d399; }
+.globe-actions { display: flex; gap: 4px; }
+.g-btn {
+  border: 1px solid rgba(148,163,184,0.3); background: rgba(255,255,255,0.09); color: #e2e8f0;
+  font-size: 11px; border-radius: 5px; padding: 2px 6px; cursor: pointer; line-height: 1.4;
+}
+.g-btn:hover { background: rgba(255,255,255,0.2); }
+.g-btn.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
+.globe-body { flex: 1; min-height: 0; position: relative; }
+.globe-body canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; cursor: grab; }
+.globe-body canvas:active { cursor: grabbing; }
+.globe-foot {
+  flex: 0 0 auto; padding: 4px 9px; font-size: 10.5px; color: rgba(203, 213, 225, 0.82);
+  background: rgba(2, 6, 23, 0.35); border-top: 1px solid rgba(148,163,184,0.12);
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+}
+.globe-fallback {
+  position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
+  padding: 18px; font-size: 12px; color: #cbd5e1; line-height: 1.6;
+}
+
+/* 地图上方右侧状态提示（位于地图上边缘的空白边距带，不遮挡地图要素） */
+.map-notice {
+  position: absolute; top: 53px; left: 340px; right: auto; transform: none; z-index: 22;
+  max-width: min(480px, calc(100% - 356px)); min-width: 220px; padding: 5px 10px; border-radius: 8px;
+  background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(6px);
+  border: 1px solid rgba(148, 163, 184, 0.42); border-left: 4px solid #64748b;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08); font-size: 11.5px; line-height: 1.45; color: #334155;
+  pointer-events: none;
+}
+.view-3d .map-notice { display: none; }
+.view-2d .map-notice { left: 14px; max-width: min(560px, calc(100% - 28px)); }
+
+/* 地图下方横向图例条（位于地图下边缘空白带，标注每个图层的数值与单位） */
+.map-legends {
+  position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); z-index: 23;
+  width: 980px; max-width: calc(100% - 20px);
+  display: flex; align-items: flex-start; gap: 18px;
+  background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(8px);
+  border: 1px solid rgba(148, 163, 184, 0.48); border-radius: 10px; padding: 7px 14px 6px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.09); pointer-events: none;
+}
+.lg-item { flex: 1 1 0; min-width: 0; margin-bottom: 0; }
+.lg-title { font-size: 11.5px; font-weight: 700; color: #1e293b; display: flex; justify-content: space-between; margin-bottom: 4px; white-space: nowrap; }
+.lg-title .unit { font-weight: 600; color: #64748b; font-size: 10.5px; }
+.lg-bar { height: 10px; border-radius: 2px; border: 1px solid rgba(100, 116, 139, 0.35); }
+.lg-ticks { display: flex; justify-content: space-between; font-size: 10px; color: #475569; margin-top: 2px; }
+.lg-inline { font-size: 10px; color: #64748b; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 固定探针卡片 */
+.probe-card {
+  position: absolute; left: 12px; bottom: 96px; z-index: 32; width: 276px;
+  background: rgba(255, 255, 255, 0.96); border: 1px solid #38bdf8; border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(2, 132, 199, 0.16); padding: 9px 11px; display: none;
+}
+.probe-card.open { display: block; }
+.probe-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; color: #0369a1; margin-bottom: 5px; }
+.probe-close { border: none; background: transparent; color: #64748b; cursor: pointer; font-size: 14px; padding: 0 3px; }
+.probe-loc { font-size: 11px; color: #64748b; margin-bottom: 5px; }
+.probe-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 11px; color: #334155; }
+.probe-grid b { font-weight: 700; color: #0f172a; }
+
+/* 悬停浮窗 */
+.map-tooltip {
+  position: fixed; left: 0; top: 0; z-index: 1500; width: 292px; pointer-events: none; display: none;
+  background: rgba(15, 23, 42, 0.95); color: #f8fafc; border-radius: 10px; padding: 10px 12px;
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.32); border: 1px solid rgba(148, 163, 184, 0.28);
+  backdrop-filter: blur(8px); font-size: 12px; line-height: 1.45;
+}
+.tt-head { font-weight: 700; font-size: 12.5px; color: #7dd3fc; margin-bottom: 2px; }
+.tt-sub { font-size: 11px; color: #cbd5e1; margin-bottom: 7px; }
+.tt-row { display: flex; justify-content: space-between; align-items: center; padding: 2.5px 0; border-top: 1px solid rgba(148, 163, 184, 0.13); }
+.tt-row span.lbl { color: #cbd5e1; }
+.tt-row span.val { font-weight: 700; }
+.tt-foot { margin-top: 6px; font-size: 10px; color: #94a3b8; line-height: 1.4; }
+
+/* 右侧控制面板：固定宽度，独立滚动 */
+.control-panel {
+  width: var(--panel-w); background: #ffffff; border-left: 1px solid var(--border);
+  overflow-y: auto; padding: 11px 12px 16px; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent;
+}
+.control-panel::-webkit-scrollbar { width: 6px; }
+.control-panel::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+.panel-sec {
+  border: 1px solid var(--border-soft); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15,23,42,0.02);
+}
+.sec-title {
+  font-size: 13px; font-weight: 700; color: #1e293b; margin: 0 0 7px 0; display: flex; align-items: center; justify-content: space-between;
+}
+.sec-title .left { display: flex; align-items: center; gap: 7px; }
+.sec-title .left::before { content: ""; width: 3.5px; height: 14px; border-radius: 2px; background: #2563eb; display: inline-block; }
+.sec-title .tag { font-size: 10.5px; font-weight: 500; color: #64748b; }
+
+.oni-big-row { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+.oni-big { font-size: 30px; font-weight: 800; letter-spacing: -0.5px; line-height: 1; color: #0f172a; }
+.oni-big small { font-size: 15px; font-weight: 600; color: #64748b; margin-left: 3px; }
+
+#oniSlider { -webkit-appearance: none; appearance: none; width: 100%; height: 10px; border-radius: 6px; outline: none; cursor: pointer; margin: 6px 0 4px;
+  background: linear-gradient(90deg, #1e40af 0%, #60a5fa 25%, #e2e8f0 42%, #f8fafc 50%, #fca5a5 58%, #dc2626 75%, #991b1b 100%);
+  border: 1px solid rgba(100, 116, 139, 0.3);
+}
+#oniSlider::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 21px; height: 21px; border-radius: 50%; background: #ffffff;
+  border: 3.5px solid #1d4ed8; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.28); cursor: grab;
+}
+#oniSlider::-moz-range-thumb {
+  width: 16px; height: 16px; border-radius: 50%; background: #ffffff; border: 3.5px solid #1d4ed8; box-shadow: 0 2px 8px rgba(15,23,42,0.28); cursor: grab;
+}
+.slider-ticks { display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-bottom: 7px; }
+.band-chips { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 9px; }
+.band-chip { font-size: 9.5px; padding: 2px 5px; border-radius: 4px; font-weight: 600; line-height: 1.35; }
+.band-chip.c1 { background: #dbeafe; color: #1e3a8a; } .band-chip.c2 { background: #e0f2fe; color: #075985; }
+.band-chip.c3 { background: #f1f5f9; color: #475569; }
+.band-chip.w1 { background: #fef3c7; color: #92400e; } .band-chip.w2 { background: #fee2e2; color: #991b1b; }
+
+.quick-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.q-btn {
+  border-radius: 8px; padding: 7px 4px 6px; cursor: pointer; font-weight: 700; font-size: 12px; border: 1.5px solid transparent;
+  display: flex; flex-direction: column; align-items: center; line-height: 1.3; transition: all 0.15s;
+}
+.q-btn small { font-weight: 500; font-size: 10px; opacity: 0.85; margin-top: 1px; }
+.q-btn.la { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.q-btn.la:hover { background: #dbeafe; } .q-btn.la.active { background: #2563eb; color: #fff; border-color: #1d4ed8; }
+.q-btn.ne { background: #f8fafc; color: #334155; border-color: #cbd5e1; }
+.q-btn.ne:hover { background: #e2e8f0; } .q-btn.ne.active { background: #475569; color: #fff; border-color: #334155; }
+.q-btn.el { background: #fef2f2; color: #dc2626; border-color: #fecaca; }
+.q-btn.el:hover { background: #fee2e2; } .q-btn.el.active { background: #dc2626; color: #fff; border-color: #b91c1c; }
+
+.reset-btn {
+  width: 100%; margin-top: 7px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; font-weight: 700; font-size: 12px;
+  padding: 7px 10px; border-radius: 8px; cursor: pointer; transition: all 0.15s;
+}
+.reset-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
+
+.season-select {
+  width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid #cbd5e1; background: #f8fafc;
+  font-size: 12.5px; font-weight: 600; color: #1e293b; cursor: pointer; outline: none;
+}
+.season-select:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,0.12); }
+.coef-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.coef-chip { font-size: 10px; background: #eff6ff; color: #1e40af; padding: 2px 6px; border-radius: 4px; font-weight: 600; }
+.season-note { font-size: 11px; color: #526075; line-height: 1.5; margin-top: 6px; }
+
+.layer-row {
+  display: flex; align-items: center; justify-content: space-between; padding: 4.5px 3px; cursor: pointer;
+  border-bottom: 1px dashed #edf2f7; user-select: none;
+}
+.layer-row:last-of-type { border-bottom: none; }
+.layer-row:hover { background: #f8fafc; border-radius: 6px; }
+.layer-left { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: #1e293b; }
+.layer-left input { width: 15px; height: 15px; accent-color: #1d4ed8; cursor: pointer; margin: 0; }
+.layer-swatch { width: 13px; height: 13px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.15); display: inline-block; }
+.layer-unit { font-size: 10.5px; color: #64748b; }
+
+.metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.metric-card { background: #f8fafc; border: 1px solid #e6ecf3; border-radius: 8px; padding: 7px 9px; }
+.m-label { font-size: 11px; color: #64748b; font-weight: 600; }
+.m-val { font-size: 20px; font-weight: 800; margin-top: 2px; line-height: 1.2; color: #0f172a; }
+.m-sub { font-size: 10px; color: #64748b; margin-top: 3px; line-height: 1.35; }
+
+.soi-wrap { margin-top: 9px; }
+.soi-labels { display: flex; justify-content: space-between; font-size: 10px; font-weight: 600; color: #64748b; margin-bottom: 3px; }
+.soi-bar-wrap { position: relative; height: 14px; border-radius: 4px; border: 1px solid #cbd5e1;
+  background: linear-gradient(90deg, #fecaca 0%, #fee2e2 38%, #f1f5f9 50%, #dbeafe 62%, #bfdbfe 100%); }
+.soi-mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1.5px; background: #475569; }
+.soi-marker {
+  position: absolute; top: -3px; width: 4px; height: 18px; background: #0f172a; border-radius: 2px; transform: translateX(-50%); left: 50%;
+  box-shadow: 0 0 0 1px #fff;
+}
+.soi-scale { display: flex; justify-content: space-between; font-size: 9.5px; color: #94a3b8; margin-top: 2px; }
+
+.kv-table { margin-top: 8px; border-top: 1px solid #e6ecf3; padding-top: 3px; }
+.kv-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-bottom: 1px dashed #eef2f7; font-size: 11.5px; }
+.kv-row:last-child { border-bottom: none; }
+.kv-row .k { color: #526075; } .kv-row .v { font-weight: 700; color: #0f172a; }
+
+.walker-box { background: #f8fafc; border: 1px solid #e6ecf3; border-radius: 8px; padding: 5px; }
+#walkerSvg { width: 100%; height: auto; display: block; }
+.walker-diag { font-size: 11.5px; line-height: 1.55; color: #334155; margin-top: 7px; }
+
+/* 底部图例与数据来源说明 */
+.app-footer { background: #ffffff; padding: 8px 20px 9px; border-top: 1px solid var(--border); }
+.footer-legends { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; font-size: 11px; color: #334155; margin-bottom: 6px; }
+.fl-item { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.fl-bar { width: 96px; height: 8px; border-radius: 2px; border: 1px solid rgba(100,116,139,0.35); display: inline-block; }
+.fl-lbl { font-weight: 400; color: #64748b; font-size: 10.5px; }
+.baseline-callout {
+  background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; border-radius: 6px;
+  padding: 5px 10px; font-size: 12px; font-weight: 700; color: #1e3a8a; margin-bottom: 6px; line-height: 1.45;
+}
+.source-text { font-size: 11px; color: #526075; line-height: 1.5; }
+.source-text a { color: #1d4ed8; text-decoration: none; } .source-text a:hover { text-decoration: underline; }
+
+/* 科学说明弹窗 */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 2000; background: rgba(15, 23, 42, 0.48); backdrop-filter: blur(3px);
+  display: none; align-items: center; justify-content: center; padding: 20px;
+}
+.modal-backdrop.open { display: flex; }
+.modal-box {
+  width: min(940px, 94vw); max-height: 88vh; overflow-y: auto; background: #ffffff; border-radius: 14px;
+  box-shadow: 0 24px 64px rgba(2, 6, 23, 0.3); padding: 20px 26px 24px; color: #1e293b; font-size: 13px; line-height: 1.65;
+}
+.modal-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 12px; }
+.modal-head h2 { margin: 0; font-size: 19px; }
+.modal-close { border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 7px; padding: 4px 11px; cursor: pointer; font-weight: 600; }
+.modal-box h3 { font-size: 14.5px; margin: 14px 0 6px; color: #1d4ed8; }
+.modal-box p { margin: 5px 0; }
+.modal-box table { width: 100%; border-collapse: collapse; margin: 7px 0; font-size: 12px; }
+.modal-box th, .modal-box td { border: 1px solid #e2e8f0; padding: 5px 8px; text-align: left; }
+.modal-box th { background: #f1f5f9; font-weight: 700; }
+.modal-box code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-family: Consolas, monospace; font-size: 12px; color: #be123c; }
+
+/* 启动加载遮罩 */
+.boot-overlay {
+  position: fixed; inset: 0; z-index: 3000; background: #edf2f7; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 16px; color: #1e293b;
+}
+.boot-overlay.hidden { display: none; }
+.spinner { width: 44px; height: 44px; border-radius: 50%; border: 4px solid #bfdbfe; border-top-color: #1d4ed8; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.boot-title { font-size: 17px; font-weight: 700; }
+.boot-status { font-size: 13px; color: #526075; max-width: 560px; text-align: center; line-height: 1.6; }
+.boot-retry { display: none; border: none; background: #1d4ed8; color: #fff; padding: 9px 20px; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer; }
+
+@media (min-width: 1900px) {
+  h1 { font-size: 24px; }
+  :root { --panel-w: 392px; }
+}
+
+  </style>
+</head>
+<body>
+<!-- 启动遮罩 -->
+<div class="boot-overlay" id="bootOverlay">
+  <div class="spinner" id="bootSpinner"></div>
+  <div class="boot-title">正在初始化 ENSO 全球气候模拟器</div>
+  <div class="boot-status" id="bootStatus">正在通过 CDN 加载 ECharts 5.x 与官方世界地图数据…</div>
+  <button class="boot-retry" id="bootRetryBtn" onclick="location.reload()">重新加载</button>
+</div>
+
+<!-- 顶部标题与 ONI 实时状态 -->
+<header class="app-header">
+  <div class="brand">
+    <div class="brand-logo" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+        <circle cx="14" cy="14" r="10.5" stroke="#fff" stroke-width="1.8"/>
+        <ellipse cx="14" cy="14" rx="5" ry="10.5" stroke="#bae6fd" stroke-width="1.4"/>
+        <path d="M3.5 14h21M5.2 8.5h17.6M5.2 19.5h17.6" stroke="#fff" stroke-width="1.3"/>
+        <path d="M10 12.5c2-2.5 5-2.5 8 0" stroke="#fde047" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div>
+      <h1>厄尔尼诺/拉尼娜现象全球气候影响模拟器</h1>
+      <div class="subtitle">
+        <span>ONI 实时数值：<strong class="num mono" id="subOniValue">+0.0 ℃</strong></span>
+        <span class="sub-sep">|</span>
+        <span>当前状态：<span class="state-badge neutral" id="subStateBadge">中性</span></span>
+        <span class="sub-sep">|</span>
+        <span class="season-chip" id="subSeasonChip">冬季（12–2月 · DJF）</span>
+        <span class="sub-sep">|</span>
+        <span>NOAA CPC 标准 · 1991–2020 气候态基准</span>
+      </div>
+    </div>
+  </div>
+  <div class="header-meter" title="NOAA CPC 以 Niño3.4 区 3 个月滑动平均海温距平（ONI）判定 ENSO 状态与强度">
+    <div class="hm-labels">
+      <span class="l-cold">◀ 拉尼娜 La Niña</span>
+      <span>海洋尼诺指数 ONI（℃）</span>
+      <span class="l-warm">厄尔尼诺 El Niño ▶</span>
+    </div>
+    <div class="hm-track-wrap">
+      <div class="hm-track"></div>
+      <div class="hm-pointer" id="headerOniPointer"></div>
+    </div>
+    <div class="hm-ticks mono">
+      <span>-2.0</span><span>-1.5</span><span>-1.0</span><span>-0.5</span><span>0</span><span>+0.5</span><span>+1.0</span><span>+1.5</span><span>+2.0</span>
+    </div>
+  </div>
+</header>
+
+<!-- 主区域（75% 页面高度）：左世界地图 + 右固定宽度控制面板 -->
+<main class="workspace">
+  <section class="map-stage view-pip" id="mapStage">
+    <div id="worldMap"></div>
+
+    <!-- 地图悬浮工具栏 -->
+    <div class="map-toolbar">
+      <div class="seg-group" role="group" aria-label="视图模式">
+        <button class="seg-btn active" data-viewmode="pip" id="vmPip">2D 地图 + 3D 地球</button>
+        <button class="seg-btn" data-viewmode="2d" id="vm2d">仅 2D 地图</button>
+        <button class="seg-btn" data-viewmode="3d" id="vm3d">3D 地球大图</button>
+      </div>
+      <select class="tb-select" id="centerLonSelect" title="等距圆柱投影中央视角（可保持赤道太平洋连续完整显示）">
+        <option value="160">太平洋居中（160°E）</option>
+        <option value="0">本初子午线居中（0°）</option>
+      </select>
+      <button class="tb-btn" id="resetViewBtn" title="恢复默认缩放与平移位置">复位视图</button>
+      <button class="tb-btn primary-light" id="methodBtn" title="查看科学参数、阈值定义与数据来源">科学说明</button>
+    </div>
+
+    <!-- Three.js 交互式 3D 地球卡片 -->
+    <div class="globe-card" id="globeCard">
+      <div class="globe-head">
+        <div class="globe-title"><span class="live-dot"></span><span>3D 地球联动 · Three.js</span></div>
+        <div class="globe-actions">
+          <button class="g-btn" id="globeResetBtn" title="视角回到赤道太平洋上空">复位视角</button>
+          <button class="g-btn" id="globeSpinBtn" title="开启/暂停地球自转演示">自转</button>
+          <button class="g-btn" id="globeFoldBtn" title="折叠/展开 3D 卡片">折叠</button>
+        </div>
+      </div>
+      <div class="globe-body" id="globeBody">
+        <div class="globe-fallback" id="globeFallback">当前浏览器未启用 WebGL 或 Three.js 加载失败。<br>2D 世界地图的全部模拟与交互功能不受影响。</div>
+      </div>
+      <div class="globe-foot">
+        <span>拖拽旋转 · 滚轮缩放 · 单击拾取探针</span>
+        <span class="mono" id="globeCamLabel">175°W 8°N</span>
+      </div>
+    </div>
+
+    <!-- 地图底部居中说明 -->
+    <div class="map-notice" id="mapNotice">
+      当前为中性态（ONI = 0.0 ℃）：各气象距平场接近零距平。拖动右侧 ONI 滑块或点击快捷按钮查看典型遥相关响应；悬停地图查看任意点数值，单击固定探针。
+    </div>
+
+    <!-- 地图下方图例条（IV.2：置于地图下方边距区，清晰标注各图层单位） -->
+    <div class="map-legends" id="mapLegends" title="所有图层半透明叠加，近零距平自动透明；海温异常仅在海洋着色；风场圆点代表风速距平≈0">
+      <div class="lg-item" id="lgSsta">
+        <div class="lg-title"><span>海温异常 SSTA</span><span class="unit">单位：℃</span></div>
+        <div class="lg-bar" style="background: linear-gradient(90deg, #08306b 0%, #1f6fb2 20%, #a6cfe9 38%, #ffffff 50%, #f6b2a0 62%, #ef3b2c 80%, #67000d 100%);"></div>
+        <div class="lg-ticks mono"><span>-2.5</span><span>-1.3</span><span>0</span><span>+1.3</span><span>+2.5</span></div>
+        <div class="lg-inline" id="lgContour">28℃暖池边界：<b style="color:#b45309">—</b>当前 <b style="color:#64748b">┅</b>常年</div>
+      </div>
+      <div class="lg-item" id="lgPrecip">
+        <div class="lg-title"><span>降水异常（偏少→偏多）</span><span class="unit">%</span></div>
+        <div class="lg-bar" style="background: linear-gradient(90deg, #7f4f12 0%, #b8872f 18%, #e2c47c 33%, #ffffff 50%, #9be0d8 67%, #209e97 84%, #006d6f 100%);"></div>
+        <div class="lg-ticks mono"><span>-120</span><span>-60</span><span>0</span><span>+60</span><span>+120</span></div>
+        <div class="lg-inline">相对 1991–2020 气候态百分比</div>
+      </div>
+      <div class="lg-item" id="lgSlp">
+        <div class="lg-title"><span>气压异常（低压→高压）</span><span class="unit">hPa</span></div>
+        <div class="lg-bar" style="background: linear-gradient(90deg, #3f007d 0%, #6a3d9a 18%, #c4b5e0 36%, #ffffff 50%, #fccf95 65%, #f07c1c 82%, #d94801 100%);"></div>
+        <div class="lg-ticks mono"><span>-4</span><span>-2</span><span>0</span><span>+2</span><span>+4</span></div>
+        <div class="lg-inline">紫：低压距平 · 橙：高压距平</div>
+      </div>
+      <div class="lg-item" id="lgWind">
+        <div class="lg-title"><span>表层风场距平</span><span class="unit">m/s</span></div>
+        <div class="lg-inline" style="margin-top:3px;color:#0f172a;font-weight:600">
+          <svg width="128" height="14" viewBox="0 0 128 14" style="vertical-align:middle">
+            <polygon points="2,6 32,6 32,3 42,7 32,11 32,8 2,8" fill="#000"/>
+            <text x="46" y="10" font-size="9.5" fill="#334155">长度 ∝ 风速距平</text>
+          </svg>
+        </div>
+        <div class="lg-inline">黑点 = 距平≈0 · 半透明叠加</div>
+      </div>
+    </div>
+
+    <!-- 固定观测探针卡片 -->
+    <div class="probe-card" id="probeCard">
+      <div class="probe-head">
+        <span>📌 固定观测探针（随 ONI 实时更新）</span>
+        <button class="probe-close" id="probeCloseBtn" title="移除探针">✕</button>
+      </div>
+      <div class="probe-loc" id="probeLoc">—</div>
+      <div class="probe-grid mono" id="probeGrid"></div>
+    </div>
+
+    <div class="map-tooltip" id="mapTooltip"></div>
+  </section>
+
+  <!-- 右侧控制面板 -->
+  <aside class="control-panel" id="controlPanel">
+    <!-- 1. ONI 核心调节 -->
+    <section class="panel-sec">
+      <h3 class="sec-title"><span class="left">核心参数 · 海洋尼诺指数（ONI）</span><span class="tag">-2.0 ~ +2.0 ℃</span></h3>
+      <div class="oni-big-row">
+        <div class="oni-big mono" id="panelOniValue">+0.0<small>℃</small></div>
+        <span class="state-badge neutral" id="panelStatePill">中性</span>
+      </div>
+      <input type="range" id="oniSlider" min="-2" max="2" step="0.1" value="0" aria-label="ONI 指数调节滑块">
+      <div class="slider-ticks mono"><span>-2.0</span><span>-1.5</span><span>-1.0</span><span>-0.5</span><span>0</span><span>0.5</span><span>1.0</span><span>1.5</span><span>2.0</span></div>
+      <div class="band-chips">
+        <span class="band-chip c1">强拉尼娜 -2.0~-1.5</span>
+        <span class="band-chip c2">中等 -1.5~-1.0</span>
+        <span class="band-chip c2">弱 -1.0~-0.5</span>
+        <span class="band-chip c3">中性 ±0.5</span>
+        <span class="band-chip w1">弱 0.5~1.0</span>
+        <span class="band-chip w1">中等 1.0~1.5</span>
+        <span class="band-chip w2">强厄尔尼诺 1.5~2.0</span>
+      </div>
+      <div class="quick-row">
+        <button class="q-btn la" id="btnStrongLa" data-oni="-1.8">强拉尼娜<small>ONI = -1.8 ℃</small></button>
+        <button class="q-btn ne active" id="btnNeutral" data-oni="0">中性<small>ONI = 0.0 ℃</small></button>
+        <button class="q-btn el" id="btnStrongEl" data-oni="1.8">强厄尔尼诺<small>ONI = +1.8 ℃</small></button>
+      </div>
+      <button class="reset-btn" id="resetAllBtn">⟲ 重置（恢复 ONI = 0 中性态并复位地图视图）</button>
+    </section>
+
+    <!-- 2. 季节选择 -->
+    <section class="panel-sec">
+      <h3 class="sec-title"><span class="left">季节选择（ENSO 季节差异）</span><span class="tag">冬季影响更显著</span></h3>
+      <select class="season-select" id="seasonSelect" aria-label="季节选择">
+        <option value="winter" selected>冬季（12–2月，DJF · 遥相关最显著）</option>
+        <option value="summer">夏季（6–8月，JJA · 部分遥相关减弱）</option>
+      </select>
+      <div class="coef-chips" id="coefChips"></div>
+      <div class="season-note" id="seasonNote"></div>
+    </section>
+
+    <!-- 3. 图层开关 -->
+    <section class="panel-sec">
+      <h3 class="sec-title"><span class="left">气象图层开关</span><span class="tag">默认全部加载</span></h3>
+      <label class="layer-row" for="chkSsta">
+        <span class="layer-left"><input type="checkbox" id="chkSsta" checked><span class="layer-swatch" style="background:linear-gradient(90deg,#2563eb,#fff,#dc2626)"></span>海温异常</span>
+        <span class="layer-unit mono">SSTA · ℃（海洋）</span>
+      </label>
+      <label class="layer-row" for="chkPrecip">
+        <span class="layer-left"><input type="checkbox" id="chkPrecip" checked><span class="layer-swatch" style="background:linear-gradient(90deg,#b07d2b,#fff,#0d9488)"></span>降水异常</span>
+        <span class="layer-unit mono">距平 · %</span>
+      </label>
+      <label class="layer-row" for="chkWind">
+        <span class="layer-left"><input type="checkbox" id="chkWind" checked><span class="layer-swatch" style="background:#1e293b"></span>表层风场</span>
+        <span class="layer-unit mono">黑色箭头 · m/s</span>
+      </label>
+      <label class="layer-row" for="chkSlp">
+        <span class="layer-left"><input type="checkbox" id="chkSlp" checked><span class="layer-swatch" style="background:linear-gradient(90deg,#7c3aed,#fff,#ea580c)"></span>气压异常</span>
+        <span class="layer-unit mono">SLP · hPa</span>
+      </label>
+      <label class="layer-row" for="chkImpact">
+        <span class="layer-left"><input type="checkbox" id="chkImpact" checked><span class="layer-swatch" style="background:#f59e0b"></span>典型影响标注</span>
+        <span class="layer-unit">区域文字标签</span>
+      </label>
+    </section>
+
+    <!-- 4. 实时数值面板 -->
+    <section class="panel-sec">
+      <h3 class="sec-title"><span class="left">实时数值监测面板</span><span class="tag">同步刷新</span></h3>
+      <div class="metric-grid">
+        <div class="metric-card">
+          <div class="m-label">当前 ONI</div>
+          <div class="m-val mono" id="metricOni">+0.00 ℃</div>
+          <div class="m-sub" id="metricOniSub">中性状态阈值内</div>
+        </div>
+        <div class="metric-card">
+          <div class="m-label">南方涛动指数 SOI</div>
+          <div class="m-val mono" id="metricSoi">0.0</div>
+          <div class="m-sub" id="metricSoiSub">Troup SOI（无量纲）</div>
+        </div>
+        <div class="metric-card">
+          <div class="m-label">尼诺 3.4 区海温（SST）</div>
+          <div class="m-val mono" id="metricNino34">+0.00 ℃</div>
+          <div class="m-sub mono" id="metricNino34Sst">海温 ≈ 27.1 ℃（距平 1:1）</div>
+        </div>
+        <div class="metric-card">
+          <div class="m-label">赤道信风风速异常</div>
+          <div class="m-val mono" id="metricTrade">+0.00 m/s</div>
+          <div class="m-sub" id="metricTradeSub">u 纬向风：+西风异常 / −东风异常</div>
+        </div>
+      </div>
+
+      <div class="soi-wrap">
+        <div class="soi-labels"><span style="color:#b91c1c">← 负 SOI（厄尔尼诺）</span><span style="color:#1d4ed8">正 SOI（拉尼娜）→</span></div>
+        <div class="soi-bar-wrap"><div class="soi-mid"></div><div class="soi-marker" id="soiMarker"></div></div>
+        <div class="soi-scale mono"><span>-30</span><span>-15</span><span>0</span><span>+15</span><span>+30</span></div>
+      </div>
+
+      <div class="kv-table mono">
+        <div class="kv-row"><span class="k">塔希提气压距平</span><span class="v" id="kvTahiti">0.00 hPa</span></div>
+        <div class="kv-row"><span class="k">达尔文气压距平</span><span class="v" id="kvDarwin">0.00 hPa</span></div>
+        <div class="kv-row"><span class="k">赤道西−东海温梯度距平</span><span class="v" id="kvGrad">0.00 ℃</span></div>
+        <div class="kv-row"><span class="k">28℃ 暖池东界位置</span><span class="v" id="kvWarmPool">—</span></div>
+        <div class="kv-row"><span class="k">Niño 3.4 区 SSTA / ONI</span><span class="v" style="color:#059669">1 : 1 严格对应</span></div>
+      </div>
+    </section>
+
+    <!-- 5. 沃克环流示意 -->
+    <section class="panel-sec">
+      <h3 class="sec-title"><span class="left">沃克环流与海气耦合</span><span class="tag">沿赤道剖面示意</span></h3>
+      <div class="walker-box">
+        <svg id="walkerSvg" viewBox="0 0 340 172" aria-label="沃克环流示意图">
+          <defs>
+            <linearGradient id="oceanGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45"/>
+              <stop offset="55%" stop-color="#0284c7" stop-opacity="0.38"/>
+              <stop offset="100%" stop-color="#1e3a8a" stop-opacity="0.45"/>
+            </linearGradient>
+            <linearGradient id="warmPoolGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#ef4444" stop-opacity="0.85"/>
+              <stop offset="65%" stop-color="#f97316" stop-opacity="0.65"/>
+              <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.0"/>
+            </linearGradient>
+            <marker id="arrWarm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L9,5 L0,9 z" fill="#ea580c"/>
+            </marker>
+            <marker id="arrCool" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L9,5 L0,9 z" fill="#2563eb"/>
+            </marker>
+            <marker id="arrDark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L9,5 L0,9 z" fill="#334155"/>
+            </marker>
+            <marker id="arrTrade" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,1 L9,5 L0,9 z" fill="#0f766e"/>
+            </marker>
+          </defs>
+          <!-- 背景纬度/高度标签 -->
+          <text x="10" y="14" font-size="9.5" fill="#64748b" font-weight="700">西太平洋（暖池）</text>
+          <text x="330" y="14" font-size="9.5" fill="#64748b" font-weight="700" text-anchor="end">东太平洋（冷舌）</text>
+          <!-- 高空回流箭头 -->
+          <line id="wkUpperWind" x1="125" y1="32" x2="245" y2="32" stroke="#475569" stroke-width="2.2" marker-end="url(#arrDark)"/>
+          <text id="wkUpperLabel" x="185" y="25" font-size="9.5" fill="#475569" text-anchor="middle">高空西风（西 → 东）</text>
+          <!-- 海洋与暖池 -->
+          <rect x="20" y="116" width="300" height="30" rx="3" fill="url(#oceanGrad)"/>
+          <rect id="wkWarmPool" x="20" y="114" width="132" height="5" rx="2" fill="url(#warmPoolGrad)"/>
+          <path id="wkThermocline" d="M22,136 Q170,134 318,122" fill="none" stroke="#1d4ed8" stroke-width="1.8" stroke-dasharray="4,3"/>
+          <text x="27" y="142" font-size="8.5" fill="#1e40af">温跃层</text>
+          <!-- 大陆轮廓（左：海洋性大陆，右：南美大陆） -->
+          <path d="M8,116 L28,104 L38,112 L42,116 Z" fill="#94a3b8"/>
+          <path d="M304,116 L316,102 L330,98 L332,116 Z" fill="#94a3b8"/>
+          <!-- 云团 -->
+          <g id="wkCloud" transform="translate(125, 96)">
+            <ellipse cx="0" cy="3" rx="22" ry="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1.2"/>
+            <circle cx="-10" cy="-1" r="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.1"/>
+            <circle cx="3" cy="-5" r="10" fill="#f8fafc" stroke="#64748b" stroke-width="1.1"/>
+            <circle cx="14" cy="0" r="7" fill="#f1f5f9" stroke="#64748b" stroke-width="1.1"/>
+            <g stroke="#0284c7" stroke-width="1.4" stroke-dasharray="2,2">
+              <line x1="-12" y1="10" x2="-12" y2="20"/><line x1="-3" y1="11" x2="-3" y2="22"/><line x1="6" y1="11" x2="6" y2="22"/><line x1="15" y1="10" x2="15" y2="20"/>
+            </g>
+          </g>
+          <!-- 主上升支箭头 -->
+          <line id="wkRiseArrow" x1="125" y1="113" x2="125" y2="58" stroke="#ea580c" stroke-width="3.2" marker-end="url(#arrWarm)"/>
+          <!-- 异常补偿支箭头（西太或东太下沉/上升） -->
+          <line id="wkCompArrow" x1="52" y1="56" x2="52" y2="112" stroke="#2563eb" stroke-width="2.6" marker-end="url(#arrCool)"/>
+          <text id="wkCompLabel" x="52" y="86" font-size="9.5" fill="#1d4ed8" font-weight="700" text-anchor="end">西太下沉</text>
+          <!-- 表层信风箭头（东 → 西） -->
+          <line id="wkTradeArrow" x1="294" y1="105" x2="208" y2="105" stroke="#0f766e" stroke-width="3.4" marker-end="url(#arrTrade)"/>
+          <text id="wkTradeLabel" x="298" y="88" font-size="10" fill="#0f766e" font-weight="700" text-anchor="end">信风常年</text>
+          <!-- 经度轴 -->
+          <line x1="20" y1="147" x2="320" y2="147" stroke="#64748b" stroke-width="1"/>
+          <g font-size="9.5" fill="#475569" text-anchor="middle" class="mono">
+            <text x="24" y="161">120°E</text>
+            <text x="86" y="161">150°E</text>
+            <text x="148" y="161">180°</text>
+            <text x="211" y="161">150°W</text>
+            <text x="273" y="161">120°W</text>
+          </g>
+        </svg>
+      </div>
+      <div class="walker-diag" id="walkerDiagnosis"></div>
+    </section>
+  </aside>
+</main>
+
+<!-- 底部图例与数据来源说明 -->
+<footer class="app-footer">
+  <div class="footer-legends">
+    <span style="font-weight:700;color:#1e293b">全局图例索引：</span>
+    <span class="fl-item"><span class="fl-bar" style="background:linear-gradient(90deg,#08306b,#1f6fb2,#fff,#ef3b2c,#67000d)"></span>海温异常 ℃<span class="fl-lbl">（蓝负 · 白零 · 红正）</span></span>
+    <span class="fl-item"><span class="fl-bar" style="background:linear-gradient(90deg,#8a5a19,#d9b65b,#fff,#7fd4cb,#006d6f)"></span>降水异常 %<span class="fl-lbl">（棕黄偏少 · 白正常 · 蓝绿偏多）</span></span>
+    <span class="fl-item"><span class="fl-bar" style="background:linear-gradient(90deg,#6a3d9a,#c4b5e0,#fff,#fccf95,#f07c1c)"></span>气压异常 hPa<span class="fl-lbl">（紫低压 · 白正常 · 橙高压）</span></span>
+    <span class="fl-item">↗ 风场箭头：黑色，长度 ∝ 风速异常幅度</span>
+  </div>
+  <div class="baseline-callout">
+    数据建模说明：所有气象异常场采用 NOAA 1991-2020 年气候态平均的合成分析结果，尼诺 3.4 区海温异常与 ONI 数值 1:1 对应，降水异常幅度与 ONI 线性相关。
+  </div>
+  <div class="source-text">
+    <strong>权威参考与数据来源：</strong>
+    <a href="https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/ensostuff/ONI_v5.php" target="_blank" rel="noopener">NOAA CPC</a>（Climate Prediction Center：ONI 定义、Niño 3.4 区 5°N–5°S / 170°W–120°W、ERSSTv5 与 1991–2020 气候态、强度分级标准）；
+    NOAA Troup SOI / 南方涛动监测（达尔文—塔希提气压差）；<a href="https://www.ipcc.ch/report/ar6/wg1/" target="_blank" rel="noopener">IPCC AR6 WG I (2021)</a> 第 3、4、8 章 ENSO 海温与全球降水遥相关模态；Ropelewski &amp; Halpert (1987, 1989) ENSO 全球降水距平统计。<br>
+    <strong>底图与技术：</strong>Apache ECharts 5.x + ECharts 官方 <code>world.js</code> 世界地图数据（等距圆柱投影 Plate Carrée，统一边界线型仅作经纬度地理参考）；3D 建模采用 Three.js（程序化气象纹理贴图、大气散射光晕与实例化风矢）。本页面为典型合成模态的参数化教学重建，非实时预报。注：SOI 测站“达尔文”指澳大利亚北部达尔文市（Darwin）。
+  </div>
+</footer>
+
+<!-- 科学说明弹窗 -->
+<div class="modal-backdrop" id="methodModal" role="dialog" aria-modal="true" aria-labelledby="methodTitle">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h2 id="methodTitle">科学标准、参数映射与数据来源说明</h2>
+      <button class="modal-close" id="methodCloseBtn">关闭 ✕</button>
+    </div>
+
+    <h3>1. NOAA CPC 海洋尼诺指数（ONI）与强度分级</h3>
+    <p><strong>ONI</strong> 定义为 <strong>Niño 3.4 区</strong>（<code>5°N–5°S，170°W–120°W</code>）海表温度距平的 3 个月滑动平均值，相对于 NOAA <strong>1991–2020</strong> 气候态基准（ERSSTv5 海温数据集）。</p>
+    <table>
+      <tr><th>当前模拟状态</th><th>ONI 数值区间</th><th>代码中的边界约定</th></tr>
+      <tr><td>强拉尼娜</td><td>-2.0 ℃ ~ -1.5 ℃（含端点 -1.5）</td><td><code>|ONI| ≥ 1.5</code> 且 ONI &lt; 0</td></tr>
+      <tr><td>中等拉尼娜</td><td>-1.5 ℃ ~ -1.0 ℃（含 -1.0，不含 -1.5）</td><td><code>1.0 ≤ |ONI| &lt; 1.5</code> 且 ONI &lt; 0</td></tr>
+      <tr><td>弱拉尼娜</td><td>-1.0 ℃ ~ -0.5 ℃（不含 -1.0、-0.5）</td><td><code>0.5 &lt; |ONI| &lt; 1.0</code> 且 ONI &lt; 0</td></tr>
+      <tr><td>中性</td><td>-0.5 ℃ ~ +0.5 ℃（含端点）</td><td><code>|ONI| ≤ 0.5</code></td></tr>
+      <tr><td>弱厄尔尼诺</td><td>+0.5 ℃ ~ +1.0 ℃（不含端点）</td><td><code>0.5 &lt; |ONI| &lt; 1.0</code> 且 ONI &gt; 0</td></tr>
+      <tr><td>中等厄尔尼诺</td><td>+1.0 ℃ ~ +1.5 ℃（含 1.0，不含 1.5）</td><td><code>1.0 ≤ |ONI| &lt; 1.5</code> 且 ONI &gt; 0</td></tr>
+      <tr><td>强厄尔尼诺</td><td>+1.5 ℃ ~ +2.0 ℃（含 1.5、2.0）</td><td><code>|ONI| ≥ 1.5</code> 且 ONI &gt; 0</td></tr>
+    </table>
+    <p>说明：按题设采用严格不等式 <code>ONI &gt; 0.5</code> 为厄尔尼诺、<code>ONI &lt; -0.5</code> 为拉尼娜，故精确等于 ±0.5 时归入中性区间。强度分级补全了「中等」等级（副标题实时显示完整分级名称），端点重叠处按上表半开区间唯一归类。另外，CPC 正式业务公报宣布一次 ENSO“事件（Episode）”通常还要求阈值条件连续满足 5 个重叠的 3 个月季节；本模拟器按题设对瞬时给定 ONI 实时显示对应状态。</p>
+
+    <h3>2. 异常场映射关系（线性可复现，代码中可直接修改）</h3>
+    <ul>
+      <li><strong>海温异常 SSTA（℃）</strong>：在 Niño 3.4 矩形区内严格满足 <code>SSTA = ONI</code>（误差为 0，面积加权平均同为 ONI）；区外通过五次平滑阶跃函数在 28° 经距 / 11° 纬距内过渡到典型遥相关回归模态，所有异常幅度与 ONI 成定量正比。厄尔尼诺时赤道中东太显著增温（南美沿岸 Niño1+2 增温幅度更大）、西太暖池相对冷却，暖池 28℃ 等温线东界东移、西暖东冷气候梯度减弱；拉尼娜完全反相。图上同时绘制了 28℃ 暖池边界的当前位置（实线）与常年气候态位置（虚线）。</li>
+      <li><strong>降水异常（%）</strong>：相对 1991–2020 年同期气候态的百分比距平，数学形式为 <code>ΔP(lon, lat) = ONI × P_template(lon, lat, season)</code>，与 ONI 严格线性相关。空间模板采用 NOAA/IPCC AR6 典型合成符号：厄尔尼诺时赤道中东太、美国南部、秘鲁沿岸、南美东南部偏多，印尼、澳大利亚北部、东南亚、非洲南部偏少；南美北部与非洲之角按典型统计模态呈反号响应（拉尼娜时南美北部偏多）。负距平振幅经过物理约束校准，在 ONI ∈ [-2, 2] 内不会低于 -100% 的降水物理下界。</li>
+      <li><strong>风场异常（m/s）</strong>：黑色箭头方向为当地水平风距平矢量方向，长度与风速距平大小成正比。厄尔尼诺时赤道太平洋东风信风减弱，西风距平 u &gt; 0（向东的箭头），并伴有向异常对流中心的低空辐合、SPCZ 辐合增强与菲律宾海反气旋式距平；拉尼娜时 u &lt; 0，信风增强。数值面板中的「赤道信风风速异常」为 145°E–165°W、5°S–5°N 平均纬向风距平 u。</li>
+      <li><strong>东亚季风冬季模态（针对我国区域的扩展模块）</strong>：在菲律宾本土保持偏少的同时，依据中国气象局冬季业务解释（菲律宾—西北太平洋异常反气旋西侧偏南气流输送暖湿空气、东亚冬季风偏弱），在长江中下游—长三角沿海加入冬季正降水与偏南风距平模板，夏季按 <code>eastAsia.summerPrecipWeight</code> 降低权重，参数集中在 <code>CLIMATE_CONFIG.eastAsia</code> 可直接修改。</li>
+      <li><strong>气压异常与 SOI</strong>：海平面气压距平 SLP 在塔希提（17.6°S, 149.4°W）与达尔文（12.5°S, 130.8°E）呈跷跷板反相。厄尔尼诺时塔希提气压距平为负（偏低）、达尔文为正（偏高），SOI 为负；拉尼娜时相反。<code>SOI = k × (SLP_塔希提距平 − SLP_达尔文距平)</code>（k = 2.8），与 Troup SOI 量级一致。达尔文为澳大利亚北部港口城市（非岛屿）。</li>
+    </ul>
+
+    <h3>3. 季节维度（冬季 DJF / 夏季 JJA）</h3>
+    <p>ENSO 事件通常在 boreal winter（北半球冬季 12–2 月）达到成熟峰值，大气遥相关最强；切换至北半球夏季（6–8 月）后，不同区域的异常分布系数发生差异化调整（Niño 3.4 海温距平仍保持与 ONI 1:1）：</p>
+    <table>
+      <tr><th>映射分量</th><th>冬季系数</th><th>夏季系数</th><th>物理依据</th></tr>
+      <tr><td>美国南部降水权重</td><td>1.00</td><td>0.32</td><td>美国南部—墨西哥湾湿润信号为冬季 PNA/急流遥相关，夏季显著减弱</td></tr>
+      <tr><td>非洲南部降水权重</td><td>1.00</td><td>0.38</td><td>南非旱灾遥相关主要发生在南半球夏季（DJF）雨季</td></tr>
+      <tr><td>南美东南部降水权重</td><td>1.00</td><td>0.52</td><td>南半球夏季 SACZ / 副热带锋面响应最强</td></tr>
+      <tr><td>秘鲁沿岸降水权重</td><td>1.00</td><td>0.62</td><td>沿岸 El Niño 洪峰集中于北半球冬季至早春（DJF–MAM）</td></tr>
+      <tr><td>风场 / 气压整体振幅</td><td>1.00 / 1.00</td><td>0.86 / 0.84</td><td>冬季 Walker 环流异常耦合更紧密，SOI 响应同步按气压场计算</td></tr>
+      <tr><td>印度洋增暖权重</td><td>0.75</td><td>1.35</td><td>印度洋电容器效应存在季节滞后，夏季增暖更显著</td></tr>
+    </table>
+
+    <h3>4. 地图投影与交互说明</h3>
+    <p>底图使用 ECharts 官方 <code>echarts@4.9.0/map/js/world.js</code> 地图数据（在 ECharts 5.5.1 上注册渲染），经 UTF-8 压缩解码后做经度窗口多边形裁切，实现「太平洋居中（160°E，太平洋连续不分幅）」与「本初子午线居中（0°）」无缝切换。采用标准<strong>等距圆柱投影（Plate Carrée）</strong>：经度与纬度按相同的像素比例线性映射（页面加载后可在控制台执行 <code>__ENSO_DEBUG__</code> 查看自检结果）。</p>
+    <p>所有叠加栅格与矢量均通过地理坐标投影渲染，随地图缩放（滚轮）和平移（拖拽）同步变换；鼠标悬停任意位置实时解算经纬度并返回当地 SSTA、降水百分比、风场矢量、气压距平及所属海区/国家；单击地图固定探针并同步驱动 3D 地球转向该点。</p>
+
+    <h3>5. 局限性与免责声明</h3>
+    <p>本页面为基于 NOAA 与 IPCC 观测合成统计模态的<strong>确定性参数化重建</strong>，用于科普教学与机理演示：它能准确呈现典型 ENSO 事件各要素场的空间格局、符号、量级与季节差异，但真实大气—海洋系统存在显著个例差异（如东部型 EP El Niño 与中部型 CP El Niño 的空间型差异、非线性和滞后效应、年代际背景调制）。因此本模拟结果不应直接替代业务预报或特定历史年份的再分析数据。</p>
+    <p style="color:#64748b;font-size:12px">核心参数位于源码顶部 <code>CLIMATE_CONFIG</code> 对象及各 <code>*Field(lon, lat, oni, seasonKey)</code> 函数中，所有映射系数与色标范围均附带中文注释，可直接编辑调整后刷新页面生效。</p>
+  </div>
+</div>
+
+
+<script>
+/* ============================================================================
+ * 单文件 ENSO 全球气候影响模拟器
+ * 核心气象参数与映射关系集中于 CLIMATE_CONFIG 与各 *Field() 函数（附注释，可直接修改）
+ * 外部依赖（均通过多 CDN 镜像自动回退加载）：
+ *   1. Apache ECharts 5.5.1  + ECharts 官方 world.js（echarts@4.9.0/map/js/world.js）
+ *   2. Three.js r128（可选增强，加载失败不影响 2D 地图全部功能）
+ * ========================================================================== */
+
+/* ===================== 气象场参数化核心模型（可独立修改映射参数） ===================== */
+const CLIMATE_CONFIG = {
+  oniMin: -2.0,
+  oniMax: 2.0,
+  oniStep: 0.1,
+  neutralLimit: 0.5,          // 题设：ONI > 0.5 为厄尔尼诺，ONI < -0.5 为拉尼娜，[-0.5, 0.5] 中性
+  weakUpper: 1.0,             // 0.5 < |ONI| < 1.0 为弱
+  moderateUpper: 1.5,         // 1.0 <= |ONI| < 1.5 为中等；1.5 <= |ONI| <= 2.0 为强
+  nino34: { west: -170, east: -120, south: -5, north: 5, centerLon: -145, halfLon: 25 },
+  nino34ClimatologySST: { winter: 26.7, summer: 27.3 }, // 1991-2020 平均 Niño3.4 平均 SST 近似气候态 (℃)
+  tradeWindCoeff: 1.75,       // 赤道西风异常系数 (m/s per ℃ ONI)，ONI>0 时 u>0（东风信风减弱）
+  slpScale: 1.0,              // 气压距平总缩放 (hPa per ℃ ONI 模板)
+  soiPerHpa: 2.8,             // SOI = soiPerHpa × (塔希提SLP距平 − 达尔文SLP距平)，Troup SOI 标准归一化近似
+  sstaColorRange: [-2.5, 2.5],// 海温异常色标范围 (℃)
+  precipColorRange: [-120, 120], // 降水距平色标范围 (%)
+  slpColorRange: [-4.0, 4.0], // 气压距平色标范围 (hPa)
+  layerOpacity: { ssta: 0.84, precip: 0.68, slp: 0.42 },
+  // 东亚季风区遥相关模块（依据中国气象局科普与业务结论：厄尔尼诺成熟冬季菲律宾—西北太异常反气旋西侧
+  // 偏南气流输送暖湿空气、东亚冬季风偏弱，我国南方降水易偏多；夏季发展年雨带位置受副高季节进退主导，平滑权重降低）
+  eastAsia: {
+    winterPrecipWeight: 1.00,
+    summerPrecipWeight: 0.32,
+    winterWindWeight: 1.00,
+    summerWindWeight: 0.38,
+    winterSlpWeight: 1.00,
+    summerSlpWeight: 0.25,
+    yangtzePrecipAmp: 24.0,     // 长江中下游冬季降水正距平模板振幅 (% per ℃ ONI)
+    coastPrecipAmp: 18.0,       // 长三角—东海沿海正距平振幅 (% per ℃ ONI)
+    southChinaPrecipAmp: 12.0,  // 华南暖湿输送带振幅 (% per ℃ ONI)
+    meridionalWindV: 0.85,      // 偏南风距平 v 振幅 (m/s per ℃ ONI，削弱冬季偏北风)
+    zonalWindU: 0.45,           // 偏东南分量 u 振幅 (m/s per ℃ ONI)
+    siberianHighAmp: -0.45      // 蒙古—西伯利亚高压偏弱气压距平模板 (hPa per ℃ ONI)
+  },
+  seasonal: {
+    winter: {
+      key: 'winter', label: '冬季（12–2月 · DJF）', shortLabel: '冬季 DJF',
+      sstaRemote: 1.00, indianOceanFactor: 0.75,
+      precipAmplitude: 1.00, usSouthFactor: 1.00, usNorthFactor: 1.00,
+      seaSAFactor: 1.00, safricaFactor: 1.00, peruFactor: 1.00, hornFactor: 1.00,
+      windAmplitude: 1.00, wnpAnticycloneFactor: 1.00, slpAmplitude: 1.00, aleutianFactor: 1.00,
+      note: '北半球冬季（ENSO 盛期）：海气耦合与遥相关最强，美国南部湿信号、非洲南部与南美东南部降水异常最典型。'
+    },
+    summer: {
+      key: 'summer', label: '夏季（6–8月 · JJA）', shortLabel: '夏季 JJA',
+      sstaRemote: 0.88, indianOceanFactor: 1.35,
+      precipAmplitude: 0.85, usSouthFactor: 0.32, usNorthFactor: 0.30,
+      seaSAFactor: 0.52, safricaFactor: 0.38, peruFactor: 0.62, hornFactor: 0.25,
+      windAmplitude: 0.86, wnpAnticycloneFactor: 0.55, slpAmplitude: 0.84, aleutianFactor: 0.35,
+      note: '北半球夏季：美国南部冬季降水遥相关显著减弱；印度洋电容器效应（滞后增暖）相对增强；尼诺3.4仍与ONI保持1:1。'
+    }
+  }
+};
+
+const CLIMATE_STATIONS = {
+  tahiti: { name: '塔希提', lon: -149.4, lat: -17.65 },
+  darwin: { name: '达尔文', lon: 130.85, lat: -12.46 }
+};
+
+function wrapLon180(lon) {
+  return ((lon + 540) % 360 + 360) % 360 - 180;
+}
+function dLon(lon, center) { return wrapLon180(lon - center); }
+function bump(lon, lat, lon0, lat0, sx, sy, amp) {
+  const dx = dLon(lon, lon0), dy = lat - lat0;
+  if (Math.abs(dx) > 3.2 * sx || Math.abs(dy) > 3.2 * sy) return 0;
+  const a = dx / sx, b = dy / sy;
+  return amp * Math.exp(-0.5 * (a * a + b * b));
+}
+function smoothTaper(dist, width) {
+  if (dist <= 0) return 1;
+  if (dist >= width) return 0;
+  const t = dist / width; // 五次平滑阶跃（C2 连续，两端一阶二阶导均为 0，消除矩形边界痕迹）
+  return 1 - t * t * t * (t * (t * 6 - 15) + 10);
+}
+function inNino34(lon, lat) {
+  const b = CLIMATE_CONFIG.nino34;
+  return Math.abs(dLon(lon, b.centerLon)) <= b.halfLon && lat >= b.south && lat <= b.north;
+}
+// Niño3.4 核心区包络：在 5°N–5°S、170°W–120°W 内部严格等于 1，区外余弦平滑过渡
+function nino34Envelope(lon, lat) {
+  const b = CLIMATE_CONFIG.nino34;
+  const dxOut = Math.max(0, Math.abs(dLon(lon, b.centerLon)) - b.halfLon);
+  const dyOut = Math.max(0, Math.abs(lat) - b.north);
+  return smoothTaper(dxOut, 28) * smoothTaper(dyOut, 11);
+}
+
+// 海表温度异常 SSTA（单位：℃）。Niño3.4 区与 ONI 严格 1:1，区外按定量线性模态扩展。
+function sstaField(lon, lat, oni, seasonKey) {
+  const sc = CLIMATE_CONFIG.seasonal[seasonKey];
+  const env = nino34Envelope(lon, lat);
+  let r = 0;
+  r += bump(lon, lat, -135, -1, 34, 8, 0.58);    // 中东太平洋宽广增温背景（连接暖池与Niño3.4）
+  r += bump(lon, lat, -94, -3, 15, 7, 0.86);     // 南美沿岸（Niño1+2）强增温，沿岸涌升流受抑
+  r += bump(lon, lat, -108, -15, 20, 8, 0.32);   // 东南太平洋副热带暖异常
+  r += bump(lon, lat, -116, 17, 28, 10, 0.27);   // 东北太平洋热带增温
+  r += bump(lon, lat, -114, -25, 28, 10, 0.22);  // 东南太平洋热带增温
+  r += bump(lon, lat, 136, 0, 19, 9, -0.36);     // 西太平洋暖池核心区相对冷却 → 暖池东界东移
+  r += bump(lon, lat, 114, -4, 14, 8, -0.20);    // 海洋性大陆邻近海温降低
+  r += bump(lon, lat, 130, 22, 20, 11, -0.20);   // 西北太平洋副热带冷却
+  r += bump(lon, lat, 128, -21, 20, 11, -0.16);  // 西南太平洋副热带冷却
+  r += bump(lon, lat, 178, 41, 28, 10, -0.30);   // 中北太平洋马蹄形冷异常
+  r += bump(lon, lat, -138, 43, 20, 10, 0.28);   // 东北太平洋沿岸暖异常
+  r += bump(lon, lat, 78, -2, 34, 14, 0.24 * sc.indianOceanFactor); // 印度洋全区增暖（电容器效应）
+  r += bump(lon, lat, -25, 4, 24, 13, 0.10);     // 热带大西洋弱遥相关
+  const polarDamp = Math.exp(-Math.pow(Math.max(0, Math.abs(lat) - 50) / 15, 2));
+  const remote = r * sc.sstaRemote * polarDamp;
+  return oni * (env + (1 - env) * remote);
+}
+
+// 降水异常百分比（单位：% 相对 1991-2020 气候态），与 ONI 严格线性相关
+function precipField(lon, lat, oni, seasonKey) {
+  const sc = CLIMATE_CONFIG.seasonal[seasonKey];
+  let p = 0;
+  // 1. 赤道中东太平洋偏多（对流中心东移）
+  p += bump(lon, lat, -145, 0.5, 38, 5.5, 33);
+  p += bump(lon, lat, -106, 3, 20, 7, 22);
+  p += bump(lon, lat, -83, -1, 10, 7, 14);
+  // 2. 秘鲁/厄瓜多尔沿岸暴雨洪涝敏感带（沿岸干旱区气候态基数小，强厄尔尼诺季降水可成倍增加）
+  p += (bump(lon, lat, -80.5, -8, 8, 9, 24) + bump(lon, lat, -78.5, -17, 8, 7, 11)) * sc.peruFactor;
+  // 3. 美国南部（冬季湿润带）与北部（冬季偏干偶极）
+  p += (bump(lon, lat, -97, 30.5, 18, 4.2, 32) + bump(lon, lat, -118, 33, 9, 5, 26) + bump(lon, lat, -84, 30, 9, 4, 20)) * sc.usSouthFactor;
+  p += (bump(lon, lat, -122, 46, 11, 5, -20) + bump(lon, lat, -85, 39, 12, 5, -14)) * sc.usNorthFactor;
+  // 4. 南美东南部（巴西南部、乌拉圭、巴拉圭、阿根廷北部）
+  p += (bump(lon, lat, -56, -29, 11, 6.5, 28) + bump(lon, lat, -61, -23, 9, 5.5, 16)) * sc.seaSAFactor;
+  // 5. 印度尼西亚 / 海洋性大陆偏少（负距平严格限制在 -100% 物理下界之内）
+  p += bump(lon, lat, 114, -3, 15, 9, -22) + bump(lon, lat, 132, -3, 11, 8, -16) + bump(lon, lat, 105, -5, 9, 7, -14);
+  // 6. 东南亚（中南半岛、菲律宾、马来半岛）
+  p += bump(lon, lat, 104, 14, 11, 7.5, -21) + bump(lon, lat, 123, 11.5, 5.5, 5.5, -18) + bump(lon, lat, 100, 4, 8, 7, -15);
+  // 7. 澳大利亚北部偏少（拉尼娜时洪涝与气旋风险偏高）
+  p += bump(lon, lat, 133, -15, 13, 7, -22) + bump(lon, lat, 144, -18, 9, 6.5, -16);
+  // 8. 非洲南部偏少（南半球夏季信号最强）
+  p += (bump(lon, lat, 26, -22, 12, 7.5, -23) + bump(lon, lat, 33, -14, 8, 6, -14)) * sc.safricaFactor;
+  // 9. 南美北部 / 亚马孙偏少（拉尼娜时转为偏多）
+  p += bump(lon, lat, -63, 3, 12, 6.5, -19) + bump(lon, lat, -60, -6, 13, 7.5, -14);
+  // 10. 非洲之角短雨季偏多（拉尼娜时易干旱）
+  p += bump(lon, lat, 41, 4, 9, 7, 24) * sc.hornFactor;
+  // 11. 西太平洋副热带洋面（拉尼娜时西太降水带活跃）
+  p += bump(lon, lat, 150, 7, 14, 8, -18) + bump(lon, lat, 165, 12, 14, 8, -14);
+  // 12. 中美洲与加勒比海偏弱下沉
+  p += bump(lon, lat, -86, 13, 9, 5, -12);
+  // 13. 东亚季风区暖湿输送带（冬季反气旋西侧偏南气流辐合，长江中下游偏多；菲律宾本土仍受反气旋下沉控制偏少）
+  const ea = CLIMATE_CONFIG.eastAsia;
+  const eaPW = seasonKey === 'winter' ? ea.winterPrecipWeight : ea.summerPrecipWeight;
+  const eaP = bump(lon, lat, 116, 28.5, 12, 4.8, ea.yangtzePrecipAmp)
+            + bump(lon, lat, 122.5, 31, 7, 4.2, ea.coastPrecipAmp)
+            + bump(lon, lat, 110, 25, 10, 4.5, ea.southChinaPrecipAmp);
+  return oni * (p * sc.precipAmplitude + eaP * eaPW);
+}
+
+// 气压距平 SLP（单位：hPa），塔希提与达尔文反相变化，形成南方涛动
+function slpField(lon, lat, oni, seasonKey) {
+  const sc = CLIMATE_CONFIG.seasonal[seasonKey];
+  let s = 0;
+  s += bump(lon, lat, CLIMATE_STATIONS.tahiti.lon, CLIMATE_STATIONS.tahiti.lat, 25, 13, -1.55); // 塔希提气压偏低
+  s += bump(lon, lat, CLIMATE_STATIONS.darwin.lon, CLIMATE_STATIONS.darwin.lat, 22, 12, 1.50);  // 达尔文气压偏高
+  s += bump(lon, lat, -125, 0, 34, 12, -0.80);    // 赤道中东太平洋低压距平
+  s += bump(lon, lat, 118, 2, 25, 12, 0.75);      // 西太平洋高压距平
+  s += bump(lon, lat, -102, -33, 28, 11, -0.48);  // 南太平洋副热带高压减弱
+  s += bump(lon, lat, -178, 50, 32, 11, -1.05 * sc.aleutianFactor); // 阿留申低压加深（冬季 PNA）
+  s += bump(lon, lat, -30, 50, 28, 11, 0.20 * sc.aleutianFactor);
+  const eaC = CLIMATE_CONFIG.eastAsia;
+  const eaSlpW = seasonKey === 'winter' ? eaC.winterSlpWeight : eaC.summerSlpWeight;
+  s += bump(lon, lat, 100, 46, 26, 11, eaC.siberianHighAmp * eaSlpW / Math.max(0.4, sc.slpAmplitude));
+  return oni * s * sc.slpAmplitude * CLIMATE_CONFIG.slpScale;
+}
+
+// 南方涛动指数 SOI：Troup SOI 与塔希提-达尔文标准化气压差成正比（厄尔尼诺为负、拉尼娜为正）
+function soiValue(oni, seasonKey) {
+  const dp = slpField(CLIMATE_STATIONS.tahiti.lon, CLIMATE_STATIONS.tahiti.lat, oni, seasonKey)
+           - slpField(CLIMATE_STATIONS.darwin.lon, CLIMATE_STATIONS.darwin.lat, oni, seasonKey);
+  return dp * CLIMATE_CONFIG.soiPerHpa;
+}
+
+// 海表风场距平矢量（u 向东为正，v 向北为正，单位 m/s）。u>0 表示西风异常（赤道东风信风减弱）。
+function windField(lon, lat, oni, seasonKey) {
+  const sc = CLIMATE_CONFIG.seasonal[seasonKey];
+  const wAmp = sc.windAmplitude;
+  const C = CLIMATE_CONFIG.tradeWindCoeff;
+  // 1) 赤道西风异常（信风减弱）：Walker 环流减弱的核心低空响应
+  const uTrade = C * bump(lon, lat, 175, 0, 52, 8, 1) / 1; // 中心175°E，sigLon=52（bump含amp）
+  // 2) 异常对流加热中心（160°W 附近）的低空辐合流场
+  const dxC = dLon(lon, -158);
+  const wConv = Math.exp(-0.5 * Math.pow(dxC / 36, 2) - 0.5 * Math.pow(lat / 15, 2));
+  const uConv = 0.85 * (-dxC / 28) * wConv;
+  const vConv = 0.85 * (-lat / 10) * wConv;
+  // 3) 南太平洋辐合带（SPCZ）辐合增强（拉尼娜时反相）
+  const lonE = lon < 0 ? lon + 360 : lon;
+  const latLine = -6 - 0.30 * (lonE - 165);
+  const dLatLine = lat - latLine;
+  const envSPCZ = Math.exp(-0.5 * Math.pow((lonE - 198) / 32, 2) - 0.5 * Math.pow(dLatLine / 9, 2));
+  const vSPCZ = 0.65 * (-dLatLine / 8) * envSPCZ;
+  // 4) 菲律宾海异常反气旋（El Niño 冬季 WNP 反气旋，北半球顺时针旋转）
+  const rl = dLon(lon, 132), ry = lat - 15;
+  const envWNP = Math.exp(-0.5 * Math.pow(rl / 17, 2) - 0.5 * Math.pow(ry / 10, 2)) * sc.wnpAnticycloneFactor;
+  const uWNP = 0.11 * ry * envWNP;
+  const vWNP = -0.11 * rl * envWNP;
+  // 5) 赤道印度洋信风同步减弱
+  const uIO = 0.42 * Math.exp(-0.5 * Math.pow(dLon(lon, 85) / 26, 2) - 0.5 * Math.pow(lat / 8, 2));
+  // 所有分量对 ONI 奇对称：拉尼娜风矢量严格反向
+  // 6) 东亚沿岸偏南暖湿气流距平（异常反气旋西侧气流削弱冬季偏北风）
+  const eaW = CLIMATE_CONFIG.eastAsia;
+  const eaWW = seasonKey === 'winter' ? eaW.winterWindWeight : eaW.summerWindWeight;
+  const envEA = Math.exp(-0.5 * Math.pow(dLon(lon, 118) / 14, 2) - 0.5 * Math.pow((lat - 26) / 7, 2)) * eaWW;
+  const uEA = eaW.zonalWindU * envEA;
+  const vEA = eaW.meridionalWindV * envEA;
+  return {
+    u: oni * wAmp * (uTrade + uConv + uIO + uEA) + oni * wAmp * (uWNP),
+    v: oni * wAmp * (vConv + vSPCZ + vWNP + vEA)
+  };
+}
+
+function classifyONI(oni) {
+  const a = Math.abs(oni);
+  const c = CLIMATE_CONFIG;
+  if (a <= c.neutralLimit + 1e-9) return { state: 'neutral', type: 'neutral', strength: 'neutral', label: '中性', fullLabel: '中性（ENSO Neutral）', color: '#475569' };
+  const isEl = oni > 0;
+  let strength, level;
+  if (a < c.weakUpper - 1e-9) { strength = '弱'; level = 'weak'; }
+  else if (a < c.moderateUpper - 1e-9) { strength = '中等'; level = 'moderate'; }
+  else { strength = '强'; level = 'strong'; }
+  const base = isEl ? '厄尔尼诺' : '拉尼娜';
+  const label = strength + base;
+  return { state: label, type: isEl ? 'elnino' : 'lanina', strength, level, label,
+    fullLabel: label + '（' + (isEl ? 'El Niño' : 'La Niña') + '）',
+    color: isEl ? '#dc2626' : '#2563eb' };
+}
+
+// 赤道信风风速异常（145°E–165°W、5°S–5°N 纬向风 u 平均；正=西风异常/信风减弱，负=东风异常/信风增强）
+function equatorialTradeAnomaly(oni, seasonKey) {
+  let sum = 0, n = 0;
+  for (let lon = 145; lon <= 195; lon += 2.5) {
+    for (let lat = -5; lat <= 5; lat += 2.5) {
+      sum += windField(lon, lat, oni, seasonKey).u;
+      n++;
+    }
+  }
+  return sum / n;
+}
+
+// 海温西-东梯度异常（西太暖池 120°E–160°E 均值 − 中东太 Niño3.4 均值，单位 ℃）
+// 气候态西暖东冷（西−东为正），El Niño 时该异常为负 → 正常梯度减弱；La Niña 时为正 → 梯度增强
+function westEastGradientAnomaly(oni, seasonKey) {
+  let west = 0, nw = 0, east = 0, ne = 0;
+  for (let lon = 120; lon <= 160; lon += 5) {
+    for (let lat = -5; lat <= 5; lat += 2.5) { west += sstaField(lon, lat, oni, seasonKey); nw++; }
+  }
+  for (let lon = -170; lon <= -120; lon += 5) {
+    for (let lat = -5; lat <= 5; lat += 2.5) { east += sstaField(lon, lat, oni, seasonKey); ne++; }
+  }
+  return west / nw - east / ne;
+}
+
+
+/* ===================== 地图几何、色标与气候辅助工具 ===================== */
+const MAP_LAT_MIN = -60;
+const MAP_LAT_MAX = 85;
+const MAP_LAT_SPAN = MAP_LAT_MAX - MAP_LAT_MIN; // 145°
+
+// ECharts 4.x 官方 world.js UTF8 压缩格式解码器（与 Apache ECharts 内部解码算法一致）
+function decodePolygonCoords(coordinate, encodeOffsets, encodeScale) {
+  const result = [];
+  let prevX = encodeOffsets[0], prevY = encodeOffsets[1];
+  for (let i = 0; i < coordinate.length; i += 2) {
+    let x = coordinate.charCodeAt(i) - 64;
+    let y = coordinate.charCodeAt(i + 1) - 64;
+    x = (x >> 1) ^ (-(x & 1));
+    y = (y >> 1) ^ (-(y & 1));
+    x += prevX; y += prevY;
+    prevX = x; prevY = y;
+    result.push([x / encodeScale, y / encodeScale]);
+  }
+  return result;
+}
+function getDecodedWorldGeoJSON() {
+  const stored = echarts.getMap('world');
+  if (!stored || !stored.geoJSON) throw new Error('ECharts 中未找到 world 地图数据');
+  const raw = JSON.parse(JSON.stringify(stored.geoJSON));
+  if (!raw.UTF8Encoding) return raw;
+  const scale = raw.UTF8Scale || 1024;
+  for (const f of raw.features) {
+    const g = f.geometry;
+    if (!g || !g.coordinates) continue;
+    const cs = g.coordinates, eo = g.encodeOffsets;
+    for (let c = 0; c < cs.length; c++) {
+      if (g.type === 'Polygon') {
+        cs[c] = decodePolygonCoords(cs[c], eo[c], scale);
+      } else if (g.type === 'MultiPolygon') {
+        for (let c2 = 0; c2 < cs[c].length; c2++) cs[c][c2] = decodePolygonCoords(cs[c][c2], eo[c][c2], scale);
+      }
+    }
+  }
+  raw.UTF8Encoding = false;
+  return raw;
+}
+
+// 经度裁剪工具：将跨 ±180° 日界线的多边形安全裁切到以 centerLon 为中心的连续窗口
+function clipHalfPlane(ring, X, keepGreater) {
+  const out = [];
+  const n = ring.length;
+  if (!n) return out;
+  for (let i = 0; i < n; i++) {
+    const cur = ring[i], prev = ring[(i + n - 1) % n];
+    const curIn = keepGreater ? cur[0] >= X - 1e-9 : cur[0] <= X + 1e-9;
+    const prevIn = keepGreater ? prev[0] >= X - 1e-9 : prev[0] <= X + 1e-9;
+    if (curIn !== prevIn) {
+      const t = (X - prev[0]) / (cur[0] - prev[0]);
+      out.push([X, prev[1] + t * (cur[1] - prev[1])]);
+    }
+    if (curIn) out.push(cur);
+  }
+  return out;
+}
+function ringSignedArea(r) {
+  let a = 0;
+  for (let i = 0, n = r.length; i < n; i++) {
+    const p = r[i], q = r[(i + 1) % n];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return a * 0.5;
+}
+function cleanCloseRing(r) {
+  const pts = [];
+  for (const p of r) {
+    if (!pts.length || Math.abs(p[0] - pts[pts.length - 1][0]) > 1e-7 || Math.abs(p[1] - pts[pts.length - 1][1]) > 1e-7) pts.push(p);
+  }
+  if (pts.length && (Math.abs(pts[0][0] - pts[pts.length - 1][0]) > 1e-7 || Math.abs(pts[0][1] - pts[pts.length - 1][1]) > 1e-7)) {
+    pts.push([pts[0][0], pts[0][1]]);
+  }
+  return pts;
+}
+function clipRingToWindow(ring, centerLon) {
+  const pts = ring.slice();
+  if (pts.length > 1 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) < 1e-9 && Math.abs(pts[0][1] - pts[pts.length - 1][1]) < 1e-9) pts.pop();
+  if (pts.length < 3) return null;
+  const u = new Array(pts.length);
+  u[0] = [pts[0][0], pts[0][1]];
+  let sumU = u[0][0];
+  for (let i = 1; i < pts.length; i++) {
+    let dx = pts[i][0] - pts[i - 1][0];
+    while (dx > 180) dx -= 360;
+    while (dx < -180) dx += 360;
+    u[i] = [u[i - 1][0] + dx, pts[i][1]];
+    sumU += u[i][0];
+  }
+  const meanU = sumU / u.length;
+  const shift = 360 * Math.round((centerLon - meanU) / 360);
+  let shifted = u.map(p => [p[0] + shift, p[1]]);
+  shifted = clipHalfPlane(shifted, centerLon - 180, true);
+  shifted = clipHalfPlane(shifted, centerLon + 180, false);
+  shifted = cleanCloseRing(shifted);
+  if (shifted.length < 4 || Math.abs(ringSignedArea(shifted)) < 0.02) return null;
+  return shifted;
+}
+function buildShiftedGeoJSON(baseGJ, centerLon) {
+  const features = [];
+  for (const f of baseGJ.features) {
+    // 南极洲在官方 world.js 中被截断于约 55.8°S，且当前地图视野南界为 60°S，跳过以避免极点环绕多边形伪影
+    if (f.properties && f.properties.name === 'Antarctica') continue;
+    const g = f.geometry;
+    if (!g || !g.coordinates) continue;
+    const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    const outPolys = [];
+    for (const poly of polys) {
+      if (!Array.isArray(poly) || !poly.length || !poly[0]) continue;
+      const outer = clipRingToWindow(poly[0], centerLon);
+      if (!outer) continue;
+      const holes = [];
+      for (let h = 1; h < poly.length; h++) {
+        const hh = clipRingToWindow(poly[h], centerLon);
+        if (hh) holes.push(hh);
+      }
+      outPolys.push([outer, ...holes]);
+    }
+    if (!outPolys.length) continue;
+    features.push({
+      type: 'Feature', properties: f.properties || {},
+      geometry: outPolys.length === 1 ? { type: 'Polygon', coordinates: outPolys[0] } : { type: 'MultiPolygon', coordinates: outPolys }
+    });
+  }
+  return { type: 'FeatureCollection', features };
+}
+function toMapLon(lon, centerLon) {
+  return wrapLon180(lon - centerLon) + centerLon;
+}
+function fromMapLon(mapLon) { return wrapLon180(mapLon); }
+
+// 点是否在环内（射线法）
+function pointInRing(x, y, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+    const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi + 1e-15) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+function pointInPolygonRings(x, y, rings) {
+  if (!pointInRing(x, y, rings[0])) return false;
+  for (let k = 1; k < rings.length; k++) if (pointInRing(x, y, rings[k])) return false;
+  return true;
+}
+
+const COUNTRY_ZH = {
+  'China': '中国', 'Taiwan': '中国台湾', 'Hong Kong': '中国香港', 'Macao': '中国澳门', 'Macau': '中国澳门',
+  'Korea': '韩国', 'Dem. Rep. Korea': '朝鲜', 'Japan': '日本', 'Mongolia': '蒙古', 'Russia': '俄罗斯', 'India': '印度',
+  'Indonesia': '印度尼西亚', 'Australia': '澳大利亚', 'New Zealand': '新西兰', 'Philippines': '菲律宾', 'Vietnam': '越南',
+  'Thailand': '泰国', 'Myanmar': '缅甸', 'Malaysia': '马来西亚', 'Singapore': '新加坡', 'Cambodia': '柬埔寨', 'Laos': '老挝',
+  'United States': '美国', 'Canada': '加拿大', 'Mexico': '墨西哥', 'Peru': '秘鲁', 'Ecuador': '厄瓜多尔', 'Chile': '智利',
+  'Brazil': '巴西', 'Argentina': '阿根廷', 'Uruguay': '乌拉圭', 'Paraguay': '巴拉圭', 'Bolivia': '玻利维亚', 'Colombia': '哥伦比亚',
+  'Venezuela': '委内瑞拉', 'Guyana': '圭亚那', 'Suriname': '苏里南', 'Ecuador ': '厄瓜多尔', 'Panama': '巴拿马', 'Costa Rica': '哥斯达黎加',
+  'Nicaragua': '尼加拉瓜', 'Honduras': '洪都拉斯', 'Guatemala': '危地马拉', 'Cuba': '古巴', 'Haiti': '海地', 'Dominican Rep.': '多米尼加',
+  'United Kingdom': '英国', 'France': '法国', 'Germany': '德国', 'Italy': '意大利', 'Spain': '西班牙', 'Portugal': '葡萄牙',
+  'Netherlands': '荷兰', 'Belgium': '比利时', 'Switzerland': '瑞士', 'Austria': '奥地利', 'Norway': '挪威', 'Sweden': '瑞典',
+  'Finland': '芬兰', 'Denmark': '丹麦', 'Poland': '波兰', 'Ukraine': '乌克兰', 'Greece': '希腊', 'Turkey': '土耳其',
+  'Saudi Arabia': '沙特阿拉伯', 'Iran': '伊朗', 'Iraq': '伊拉克', 'Israel': '以色列', 'Egypt': '埃及', 'Libya': '利比亚',
+  'Algeria': '阿尔及利亚', 'Morocco': '摩洛哥', 'Nigeria': '尼日利亚', 'Ghana': '加纳', 'Ethiopia': '埃塞俄比亚', 'Somalia': '索马里',
+  'Kenya': '肯尼亚', 'Tanzania': '坦桑尼亚', 'Uganda': '乌干达', 'South Africa': '南非', 'Zimbabwe': '津巴布韦', 'Mozambique': '莫桑比克',
+  'Zambia': '赞比亚', 'Malawi': '马拉维', 'Botswana': '博茨瓦纳', 'Namibia': '纳米比亚', 'Angola': '安哥拉', 'Madagascar': '马达加斯加',
+  'Pakistan': '巴基斯坦', 'Afghanistan': '阿富汗', 'Bangladesh': '孟加拉国', 'Nepal': '尼泊尔', 'Sri Lanka': '斯里兰卡',
+  'Kazakhstan': '哈萨克斯坦', 'Papua New Guinea': '巴布亚新几内亚', 'New Caledonia': '新喀里多尼亚', 'Fiji': '斐济',
+  'Greenland': '格陵兰（丹麦）', 'Antarctica': '南极洲', 'Fr. S. Antarctic Lands': '法属南部领地'
+};
+function translateCountry(name) {
+  if (!name) return '';
+  return COUNTRY_ZH[name] || name;
+}
+function buildHoverIndex(shiftedGJ) {
+  const list = [];
+  for (const f of shiftedGJ.features) {
+    const g = f.geometry;
+    if (!g || !g.coordinates) continue;
+    const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    const cleanPolys = [];
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    for (const poly of polys) {
+      if (!poly || !poly[0]) continue;
+      cleanPolys.push(poly);
+      for (const p of poly[0]) {
+        if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
+        if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1];
+      }
+    }
+    if (!cleanPolys.length) continue;
+    const en = f.properties && f.properties.name ? f.properties.name : '';
+    list.push({ en, zh: translateCountry(en), polys: cleanPolys, bbox: [minX, minY, maxX, maxY] });
+  }
+  return list;
+}
+function findCountryAt(mapLon, lat, hoverIndex) {
+  for (const item of hoverIndex) {
+    const b = item.bbox;
+    if (mapLon < b[0] || mapLon > b[2] || lat < b[1] || lat > b[3]) continue;
+    for (const poly of item.polys) {
+      if (pointInPolygonRings(mapLon, lat, poly)) return item;
+    }
+  }
+  return null;
+}
+
+// 气候态赤道海温剖面（Catmull-Rom 周期样条，用于 28℃ 暖池边界与绝对海温估算）
+const CLIM_SST_ANCHORS = [
+  [0, 28.2], [40, 28.3], [75, 28.8], [105, 29.3], [135, 29.5], [160, 29.3],
+  [175, 28.8], [190, 28.15], [215, 27.1], [240, 26.5], [258, 25.5], [275, 23.8],
+  [290, 22.6], [320, 25.0], [345, 26.8], [360, 28.2]
+];
+function catmullRom(p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+}
+function sstClim(lon, lat, seasonKey) {
+  const le = ((lon % 360) + 360) % 360;
+  const n = CLIM_SST_ANCHORS.length - 1;
+  for (let i = 0; i < n; i++) {
+    if (le >= CLIM_SST_ANCHORS[i][0] && le <= CLIM_SST_ANCHORS[i + 1][0]) {
+      const x0 = CLIM_SST_ANCHORS[i][0], x1 = CLIM_SST_ANCHORS[i + 1][0];
+      const t = (le - x0) / (x1 - x0);
+      const y0 = CLIM_SST_ANCHORS[(i - 1 + n) % n][1], y1 = CLIM_SST_ANCHORS[i][1];
+      const y2 = CLIM_SST_ANCHORS[i + 1][1], y3 = CLIM_SST_ANCHORS[(i + 2) % n][1];
+      const eq = catmullRom(y0, y1, y2, y3, t);
+      const off = seasonKey === 'summer' ? -0.08 : 0.08;
+      return eq - 0.028 * lat * lat + off;
+    }
+  }
+  return 28;
+}
+// 计算 Niño 3.4 区域面积加权的气候态海温与当前海温
+function nino34SST(oni, seasonKey) {
+  let climSum = 0, wSum = 0;
+  for (let lon = -170; lon <= -120; lon += 2.5) {
+    for (let lat = -5; lat <= 5; lat += 2.5) {
+      const w = Math.cos(lat * Math.PI / 180);
+      climSum += sstClim(lon, lat, seasonKey) * w;
+      wSum += w;
+    }
+  }
+  const climMean = climSum / wSum;
+  return { clim: climMean, ssta: oni, sst: climMean + oni };
+}
+
+function formatLonDir(lon, digits) {
+  const w = wrapLon180(lon);
+  const v = Math.abs(w);
+  const txt = digits ? v.toFixed(digits) : Math.round(v).toString();
+  return txt + (w >= 0 ? '°E' : '°W');
+}
+function formatLatDir(lat, digits) {
+  const txt = Math.abs(lat).toFixed(digits === undefined ? 1 : digits);
+  return txt + (lat >= 0 ? '°N' : '°S');
+}
+function formatSigned(v, digits, suffix) {
+  const s = v >= 0 ? '+' : '−'; // 使用真正的负号 U+2212 显示更美观，数值解析不用它
+  return s + Math.abs(v).toFixed(digits) + (suffix || '');
+}
+function formatSignedASCII(v, digits, suffix) {
+  return (v >= 0 ? '+' : '-') + Math.abs(v).toFixed(digits) + (suffix || '');
+}
+
+// 查找 28℃ 暖池东界经度（沿赤道 125°E ~ 75°W 扫描），并计算相对常年的东西移动
+function findWarmPoolEastEdge(oni, seasonKey) {
+  let xLast = null, xClimLast = null;
+  for (let x = 125; x <= 285; x += 0.25) {
+    const lon = x > 180 ? x - 360 : x;
+    const tCur = sstClim(lon, 0, seasonKey) + sstaField(lon, 0, oni, seasonKey);
+    const tCl = sstClim(lon, 0, seasonKey);
+    if (tCur >= 28.0) xLast = x;
+    if (tCl >= 28.0) xClimLast = x;
+  }
+  if (xLast === null) return { text: '暖池收缩至 125°E 以西', x: null, shift: 0 };
+  const trueLon = xLast > 180 ? xLast - 360 : xLast;
+  const shift = (xClimLast !== null) ? (xLast - xClimLast) : 0;
+  let tag;
+  if (Math.abs(shift) < 0.8) tag = '常年位置附近';
+  else if (shift > 0) tag = '较常年东移 ' + Math.round(shift) + '°';
+  else tag = '较常年西缩 ' + Math.round(-shift) + '°';
+  return { text: formatLonDir(trueLon) + '（' + tag + '）', shortText: formatLonDir(trueLon), x: xLast, shift: shift };
+}
+
+// 色标查找表生成（512 级，0.5 处严格为纯白 #FFFFFF，适配小端序 Uint32 像素写入）
+function buildColorLUT(stops, minVal, maxVal) {
+  const N = 512;
+  const rgb = new Uint32Array(N);
+  const css = [];
+  for (let i = 0; i < N; i++) {
+    const t = i / (N - 1);
+    let k = 0;
+    while (k < stops.length - 2 && t > stops[k + 1][0]) k++;
+    const s0 = stops[k], s1 = stops[k + 1];
+    const f = Math.max(0, Math.min(1, (t - s0[0]) / Math.max(1e-9, s1[0] - s0[0])));
+    const r = Math.round(s0[1] + (s1[1] - s0[1]) * f);
+    const g = Math.round(s0[2] + (s1[2] - s0[2]) * f);
+    const b = Math.round(s0[3] + (s1[3] - s0[3]) * f);
+    rgb[i] = (b << 16) | (g << 8) | r; // 小端序 ABGR 存储（最高字节 alpha 后填）
+    css.push('rgb(' + r + ',' + g + ',' + b + ')');
+  }
+  return { N, rgb, css, minVal, maxVal, scale: (N - 1) / (maxVal - minVal) };
+}
+const COLOR_LUTS = {
+  ssta: buildColorLUT([
+    [0.0, 8, 48, 107], [0.2, 31, 111, 178], [0.38, 166, 207, 233], [0.5, 255, 255, 255],
+    [0.62, 246, 178, 160], [0.8, 239, 59, 44], [1.0, 103, 0, 13]
+  ], CLIMATE_CONFIG.sstaColorRange[0], CLIMATE_CONFIG.sstaColorRange[1]),
+  precip: buildColorLUT([
+    [0.0, 127, 79, 18], [0.18, 184, 135, 47], [0.33, 226, 196, 124], [0.5, 255, 255, 255],
+    [0.67, 155, 224, 216], [0.84, 32, 158, 151], [1.0, 0, 109, 111]
+  ], CLIMATE_CONFIG.precipColorRange[0], CLIMATE_CONFIG.precipColorRange[1]),
+  slp: buildColorLUT([
+    [0.0, 63, 0, 125], [0.18, 106, 61, 154], [0.36, 196, 181, 224], [0.5, 255, 255, 255],
+    [0.65, 252, 207, 149], [0.82, 240, 124, 28], [1.0, 217, 72, 1]
+  ], CLIMATE_CONFIG.slpColorRange[0], CLIMATE_CONFIG.slpColorRange[1])
+};
+function lutIndex(lut, v) {
+  let idx = Math.round((v - lut.minVal) * lut.scale);
+  if (idx < 0) return 0;
+  if (idx >= lut.N) return lut.N - 1;
+  return idx;
+}
+
+// Marching Squares 提取 28℃ 等温线段（输入输出均为地图 mapLon/lat 坐标，过滤陆地段）
+const climContourCache = {};
+function compute28ContourSegments(oni, seasonKey, minMapLon, isLandFn) {
+  const dx = 3, dy = 2;
+  const nx = 121, ny = 36; // lon 121 节点 (360°)，lat 从 36°N 到 -34°S 共 36 行
+  function sampleGrid(targetOni) {
+    const vals = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) {
+      const lat = 36 - j * dy;
+      for (let i = 0; i < nx; i++) {
+        const mapLon = minMapLon + i * dx;
+        const lon = fromMapLon(mapLon);
+        vals[j * nx + i] = sstClim(lon, lat, seasonKey) + sstaField(lon, lat, targetOni, seasonKey) - 28.0;
+      }
+    }
+    return vals;
+  }
+  if (oni === 0 && climContourCache[seasonKey + '_' + minMapLon]) {
+    return climContourCache[seasonKey + '_' + minMapLon];
+  }
+  const vals = sampleGrid(oni);
+  const segs = [];
+  function interpX(i, j, vA, vB) {
+    const t = Math.abs(vA - vB) < 1e-12 ? 0.5 : Math.max(0, Math.min(1, vA / (vA - vB)));
+    return [minMapLon + (i + t) * dx, 36 - j * dy];
+  }
+  function interpY(i, j, vA, vB) {
+    const t = Math.abs(vA - vB) < 1e-12 ? 0.5 : Math.max(0, Math.min(1, vA / (vA - vB)));
+    return [minMapLon + i * dx, 36 - (j + t) * dy];
+  }
+  for (let j = 0; j < ny - 1; j++) {
+    for (let i = 0; i < nx - 1; i++) {
+      const v0 = vals[j * nx + i], v1 = vals[j * nx + i + 1];
+      const v2 = vals[(j + 1) * nx + i + 1], v3 = vals[(j + 1) * nx + i];
+      const code = (v0 >= 0 ? 1 : 0) | (v1 >= 0 ? 2 : 0) | (v2 >= 0 ? 4 : 0) | (v3 >= 0 ? 8 : 0);
+      if (code === 0 || code === 15) continue;
+      // 四条边交点：top(0-1), right(1-2), bottom(3-2), left(0-3)
+      const pts = [];
+      const getEdge = (e) => {
+        if (pts[e]) return pts[e];
+        let p;
+        if (e === 0) p = interpX(i, j, v0, v1);
+        else if (e === 1) p = interpY(i + 1, j, v1, v2);
+        else if (e === 2) p = interpX(i, j + 1, v3, v2);
+        else p = interpY(i, j, v0, v3);
+        pts[e] = p;
+        return p;
+      };
+      const pairs = {
+        1: [[3, 0]], 2: [[0, 1]], 3: [[3, 1]], 4: [[1, 2]], 5: [[3, 0], [1, 2]],
+        6: [[0, 2]], 7: [[3, 2]], 8: [[2, 3]], 9: [[0, 2]], 10: [[0, 1], [2, 3]],
+        11: [[1, 2]], 12: [[1, 3]], 13: [[0, 1]], 14: [[3, 0]]
+      }[code];
+      for (const [a, b] of pairs) {
+        const pa = getEdge(a), pb = getEdge(b);
+        const midLon = (pa[0] + pb[0]) * 0.5, midLat = (pa[1] + pb[1]) * 0.5;
+        if (!isLandFn(midLon, midLat)) segs.push([pa[0], pa[1], pb[0], pb[1]]);
+      }
+    }
+  }
+  if (oni === 0) climContourCache[seasonKey + '_' + minMapLon] = segs;
+  return segs;
+}
+
+// 描述海点所属海区
+function describeOceanZone(lon, lat) {
+  if (inNino34(lon, lat)) return 'Niño 3.4 关键监测区（赤道中东太平洋）';
+  if (lat >= -5 && lat <= 5 && lon >= 160 && lon <= 180 || lat >= -5 && lat <= 5 && lon >= -180 && lon < -170) return 'Niño 4 区（赤道中西太平洋）';
+  if (lat >= -5 && lat <= 5 && lon >= -150 && lon <= -90) return 'Niño 3 区（赤道东太平洋）';
+  if (lat >= -10 && lat <= 0 && lon >= -90 && lon <= -80) return 'Niño 1+2 区（秘鲁—厄瓜多尔沿岸）';
+  if (lat >= 68) return '北冰洋及周边海域';
+  if (Math.abs(lat) <= 10 && ((lon >= -180 && lon <= -68) || lon >= 120)) {
+    if (lon >= 120) return '赤道西太平洋';
+    return '赤道东太平洋';
+  }
+  if (lon >= 120 && lon <= 168 && lat >= -15 && lat <= 15) return '西太平洋暖池区';
+  if (lon >= 45 && lon <= 112 && Math.abs(lat) <= 12) return '赤道印度洋';
+  if (lon >= -72 && lon <= 22 && Math.abs(lat) <= 18) return '热带大西洋';
+  if (lat < -52) return '南大洋（南极绕极流区）';
+  if (lon >= 105 || lon <= -68) return lat >= 0 ? '北太平洋' : '南太平洋';
+  if (lon > 22 && lon < 112) return '印度洋';
+  return lat >= 0 ? '北大西洋' : '南大西洋';
+}
+
+/* ===================== 典型气候影响文字标签定义 ===================== */
+// 文案分 弱 / 中等 / 强 三档，标签颜色、字号、圆点与副标题数值随 |ONI| 变化；拉尼娜自动反向
+const IMPACT_REGIONS = [
+  {
+    id: 'peru', name: '秘鲁沿岸', lon: -80.5, lat: -8.5, dx: -118, dy: 34, metric: 'precip', group: 'core',
+    el: ['暴雨洪涝风险', '暴雨洪涝', '暴雨洪涝'], la: ['降水偏少', '干旱少雨', '干旱少雨加剧'],
+    kindEl: 'wet', kindLa: 'dry', kindNeutral: 'neutral'
+  },
+  {
+    id: 'indonesia', name: '印度尼西亚', lon: 115, lat: -3, dx: -66, dy: 38, metric: 'precip', group: 'core',
+    el: ['干旱少雨趋势', '干旱少雨', '干旱少雨'], la: ['降水偏多', '暴雨洪涝', '暴雨洪涝'],
+    kindEl: 'dry', kindLa: 'wet', kindNeutral: 'neutral'
+  },
+  {
+    id: 'usSouth', name: '美国南部', lon: -98, lat: 30.5, dx: 8, dy: -40, metric: 'precip', group: 'core',
+    el: ['冬季多雨趋势', '降水偏多', '暴雨洪涝风险'], la: ['干燥趋势', '干旱少雨', '干旱少雨'],
+    kindEl: 'wet', kindLa: 'dry', kindNeutral: 'neutral'
+  },
+  {
+    id: 'seSouthAm', name: '南美东南部', lon: -56, lat: -29, dx: 56, dy: 26, metric: 'precip', group: 'core',
+    el: ['多雨趋势', '降水偏多', '暴雨洪涝风险'], la: ['偏干趋势', '干旱少雨', '干旱少雨'],
+    kindEl: 'wet', kindLa: 'dry', kindNeutral: 'neutral'
+  },
+  {
+    id: 'nAustralia', name: '澳大利亚北部', lon: 133, lat: -15, dx: 78, dy: 44, metric: 'precip', group: 'core',
+    el: ['偏少趋势', '干旱少雨', '干旱少雨'], la: ['多雨趋势', '暴雨洪涝', '暴雨洪涝'],
+    kindEl: 'dry', kindLa: 'wet', kindNeutral: 'neutral'
+  },
+  {
+    id: 'sAfrica', name: '非洲南部', lon: 26, lat: -22, dx: 62, dy: -8, metric: 'precip', group: 'core',
+    el: ['偏少趋势', '干旱少雨', '干旱少雨'], la: ['偏多趋势', '降水偏多', '暴雨洪涝'],
+    kindEl: 'dry', kindLa: 'wet', kindNeutral: 'neutral'
+  },
+  {
+    id: 'nSouthAm', name: '南美北部', lon: -63, lat: 4, dx: 6, dy: -50, metric: 'precip', group: 'core',
+    el: ['偏少趋势', '干旱少雨', '干旱少雨'], la: ['偏多趋势', '降水偏多', '强降水洪涝'],
+    kindEl: 'dry', kindLa: 'wet', kindNeutral: 'neutral'
+  },
+  {
+    id: 'eqPacific', name: '赤道中东太平洋', lon: -132, lat: 1, dx: 66, dy: -74, metric: 'ssta', group: 'core',
+    el: ['对流东移增强', '对流增强降水多', '强对流暴雨带'], la: ['对流受抑', '下沉增强少雨', '强下沉干旱区'],
+    kindEl: 'warm', kindLa: 'cool', kindNeutral: 'neutral'
+  },
+  {
+    id: 'seAsia', name: '东南亚', lon: 104.5, lat: 14.5, dx: -70, dy: -28, metric: 'precip', group: 'el',
+    el: ['偏少趋势', '干旱少雨', '干旱少雨'], la: ['偏多趋势', '降水偏多', '暴雨洪涝'],
+    kindEl: 'dry', kindLa: 'wet', kindNeutral: 'neutral'
+  },
+  {
+    id: 'wPacific', name: '西太平洋', lon: 150, lat: 9, dx: 62, dy: -30, metric: 'precip', group: 'la',
+    el: ['对流偏弱', '降水偏少', '干旱少雨'], la: ['降水偏多', '降水偏多', '暴雨洪涝'],
+    kindEl: 'dry', kindLa: 'wet', kindNeutral: 'neutral'
+  }
+];
+const IMPACT_COLORS = {
+  wet: { fg: '#0f766e', bg: 'rgba(240,253,250,0.93)', border: '#14b8a6', dot: '#0d9488' },
+  dry: { fg: '#9a3412', bg: 'rgba(255,251,235,0.94)', border: '#f59e0b', dot: '#d97706' },
+  warm: { fg: '#b91c1c', bg: 'rgba(254,242,242,0.93)', border: '#ef4444', dot: '#dc2626' },
+  cool: { fg: '#1d4ed8', bg: 'rgba(239,246,255,0.93)', border: '#3b82f6', dot: '#2563eb' },
+  neutral: { fg: '#475569', bg: 'rgba(248,250,252,0.9)', border: '#94a3b8', dot: '#64748b' }
+};
+function buildImpactLabels(oni, seasonKey) {
+  const absOni = Math.abs(oni);
+  const cls = classifyONI(oni);
+  const out = [];
+  const nearZero = absOni <= 0.05;
+  for (const r of IMPACT_REGIONS) {
+    if (nearZero) {
+      // 中性态显示 8 个核心参考区的中性参考标签
+      if (r.group !== 'core') continue;
+      out.push({ lon: r.lon, lat: r.lat, dx: r.dx, dy: r.dy, kind: 'neutral', neutral: true,
+        line1: r.name, line2: '中性参考 · 距平≈0', level: 'neutral' });
+      continue;
+    }
+    // 西太平洋与东南亚标签：按当前主相态择优显示以避免密集重叠
+    if (r.group === 'el' && oni < 0) continue;
+    if (r.group === 'la' && oni > 0) continue;
+    // 弱信号中性区间（0.05 < |ONI| ≤ 0.5）也给出方向提示，但注明未达事件阈值
+    let idx = 0, level = 'weak', tag = '弱';
+    if (absOni > 0.5) {
+      level = cls.level;
+      if (level === 'moderate') { idx = 1; tag = '中等'; }
+      else if (level === 'strong') { idx = 2; tag = '强'; }
+    }
+    const phrase = oni > 0 ? r.el[idx] : r.la[idx];
+    const kind = oni > 0 ? r.kindEl : r.kindLa;
+    const pct = precipField(r.lon, r.lat, oni, seasonKey);
+    const ssta = sstaField(r.lon, r.lat, oni, seasonKey);
+    let line2;
+    if (nearZero || absOni <= 0.5) {
+      line2 = (absOni <= 0.5 ? '中性区间弱波动' : tag) + ' · ' + (r.metric === 'ssta' ? 'SSTA ' + formatSignedASCII(ssta, 1, '℃') : '降水 ' + formatSignedASCII(Math.round(pct), 0, '%'));
+    } else {
+      let extra = '';
+      if (r.metric === 'ssta') extra = 'SSTA ' + formatSignedASCII(ssta, 1, '℃');
+      else extra = '降水 ' + formatSignedASCII(Math.round(pct), 0, '%');
+      // 夏季季节敏感区信号偏弱时如实提示
+      if (seasonKey === 'summer' && r.metric === 'precip' && Math.abs(pct) < 25) extra += '（夏弱）';
+      line2 = tag + ' · ' + extra;
+    }
+    out.push({ lon: r.lon, lat: r.lat, dx: r.dx, dy: r.dy, kind, neutral: false,
+      line1: r.name + '｜' + phrase, line2, level });
+  }
+  return out;
+}
+
+
+/* ===================== 全局应用状态与 2D ECharts 可视化 ===================== */
+const AppState = {
+  oni: 0.0,
+  season: 'winter',
+  centerLon: 160,
+  viewMode: 'pip', // 'pip' | '2d' | '3d'
+  layers: { ssta: true, precip: true, wind: true, slp: true, impact: true },
+  tick: 0,
+  minMapLon: -20,
+  maxMapLon: 340,
+  mapW: 1200,
+  mapH: 483,
+  rw: 1080,
+  rh: 435, // 0.5° * 2/3 -> 3 像素/度，与纬度跨度精确成比例：1080/360 = 435/145 = 3
+  gridNX: 361,
+  gridNY: 146,
+  gridTrueLons: null,
+  baseGeoJSON: null,
+  shiftedGJ: null,
+  hoverIndex: [],
+  landMaskRed: null,
+  sstaGrid: new Float32Array(361 * 146),
+  precipGrid: new Float32Array(361 * 146),
+  slpGrid: new Float32Array(361 * 146),
+  sstaCanvas: null,
+  precipCanvas: null,
+  slpCanvas: null,
+  windPoints: [], // { mapLon, lon, lat, u, v }
+  cur28Segs: [],
+  clim28Segs: [],
+  impactLabels: [],
+  warmPoolInfo: null,
+  probe: null // { lon, lat } 真实经纬度
+};
+
+let chart = null;
+let rafUpdatePending = false;
+const BASE_GEO_OPTION_ID = 'mainGeo';
+
+function currentMapKey() { return 'world_enso_' + AppState.centerLon; }
+
+function isLandAtMapLonLat(mapLon, lat) {
+  if (!AppState.landMaskRed) return false;
+  if (lat < MAP_LAT_MIN || lat > MAP_LAT_MAX || mapLon < AppState.minMapLon || mapLon > AppState.maxMapLon) return false;
+  let px = Math.floor((mapLon - AppState.minMapLon) / 360 * AppState.rw);
+  let py = Math.floor((MAP_LAT_MAX - lat) / MAP_LAT_SPAN * AppState.rh);
+  px = Math.max(0, Math.min(AppState.rw - 1, px));
+  py = Math.max(0, Math.min(AppState.rh - 1, py));
+  return AppState.landMaskRed[py * AppState.rw + px] > 127;
+}
+
+function createLayerCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const img = ctx.createImageData(w, h);
+  const u32 = new Uint32Array(img.data.buffer);
+  return { canvas: c, ctx, img, u32 };
+}
+
+// 为当前中心经度构建陆地掩膜（用于 SSTA 仅在海洋着色、陆地 hover 识别等）
+function rebuildSpatialContext() {
+  const centerLon = AppState.centerLon;
+  AppState.minMapLon = centerLon - 180;
+  AppState.maxMapLon = centerLon + 180;
+  AppState.shiftedGJ = buildShiftedGeoJSON(AppState.baseGeoJSON, centerLon);
+  echarts.registerMap(currentMapKey(), AppState.shiftedGJ);
+  AppState.hoverIndex = buildHoverIndex(AppState.shiftedGJ);
+
+  // 陆地掩膜画布（黑底白陆地）
+  const W = AppState.rw, H = AppState.rh;
+  const mc = document.createElement('canvas');
+  mc.width = W; mc.height = H;
+  const mctx = mc.getContext('2d', { willReadFrequently: true });
+  mctx.fillStyle = '#000000';
+  mctx.fillRect(0, 0, W, H);
+  const sx = W / 360, sy = H / MAP_LAT_SPAN;
+  mctx.setTransform(sx, 0, 0, -sy, -AppState.minMapLon * sx, MAP_LAT_MAX * sy);
+  mctx.fillStyle = '#ffffff';
+  mctx.strokeStyle = '#ffffff';
+  mctx.lineWidth = 0.55; // 单位为度，轻微向海侧扩展防止边缘海温渗漏到岸线
+  mctx.lineJoin = 'round';
+  mctx.beginPath();
+  for (const f of AppState.shiftedGJ.features) {
+    const g = f.geometry;
+    const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    for (const poly of polys) {
+      for (const ring of poly) {
+        if (!ring.length) continue;
+        mctx.moveTo(ring[0][0], ring[0][1]);
+        for (let i = 1; i < ring.length; i++) mctx.lineTo(ring[i][0], ring[i][1]);
+        mctx.closePath();
+      }
+    }
+  }
+  mctx.fill('evenodd');
+  mctx.stroke();
+  mctx.setTransform(1, 0, 0, 1, 0, 0);
+  const md = mctx.getImageData(0, 0, W, H).data;
+  const red = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) red[i] = md[i * 4];
+  AppState.landMaskRed = red;
+
+  // 预计算网格列真实经度
+  const NX = AppState.gridNX;
+  const gl = new Float32Array(NX);
+  for (let c = 0; c < NX; c++) gl[c] = fromMapLon(AppState.minMapLon + c * (360 / (NX - 1)));
+  AppState.gridTrueLons = gl;
+
+  // 风场网格点（10° 经距 × 8° 纬距，覆盖热带与副热带关键环流区）
+  const wp = [];
+  for (let mLon = AppState.minMapLon + 7; mLon <= AppState.maxMapLon - 6; mLon += 12) {
+    for (let lat = -46; lat <= 50; lat += 9) {
+      wp.push({ mapLon: mLon, lon: fromMapLon(mLon), lat, u: 0, v: 0 });
+    }
+  }
+  AppState.windPoints = wp;
+
+  // 绘图缓存对象
+  AppState.sstaCanvasObj = createLayerCanvas(W, H);
+  AppState.precipCanvasObj = createLayerCanvas(W, H);
+  AppState.slpCanvasObj = createLayerCanvas(W, H);
+  AppState.sstaCanvas = AppState.sstaCanvasObj.canvas;
+  AppState.precipCanvas = AppState.precipCanvasObj.canvas;
+  AppState.slpCanvas = AppState.slpCanvasObj.canvas;
+}
+
+// 计算全部标量场网格（1° 分辨率节点 + 双线性插值到 1080×435 纹理）及风场、28℃ 边界
+function computeScalarGrids() {
+  const NX = AppState.gridNX, NY = AppState.gridNY;
+  const stepLat = MAP_LAT_SPAN / (NY - 1);
+  const oni = AppState.oni, season = AppState.season;
+  const gT = AppState.gridTrueLons;
+  const sG = AppState.sstaGrid, pG = AppState.precipGrid, lG = AppState.slpGrid;
+  for (let r = 0; r < NY; r++) {
+    const lat = MAP_LAT_MAX - r * stepLat;
+    const row = r * NX;
+    for (let c = 0; c < NX; c++) {
+      const lon = gT[c];
+      const idx = row + c;
+      sG[idx] = sstaField(lon, lat, oni, season);
+      pG[idx] = precipField(lon, lat, oni, season);
+      lG[idx] = slpField(lon, lat, oni, season);
+    }
+  }
+  for (const w of AppState.windPoints) {
+    const v = windField(w.lon, w.lat, oni, season);
+    w.u = v.u; w.v = v.v;
+  }
+  AppState.cur28Segs = compute28ContourSegments(oni, season, AppState.minMapLon, isWarmPoolContourLand);
+  AppState.clim28Segs = compute28ContourSegments(0, season, AppState.minMapLon, isWarmPoolContourLand);
+  AppState.impactLabels = buildImpactLabels(oni, season);
+  AppState.warmPoolInfo = findWarmPoolEastEdge(oni, season);
+}
+
+// 预计算纹理像素到网格的插值索引（映射关系固定，只算一次）
+let RASTER_LOOKUP = null;
+function getRasterLookup() {
+  if (RASTER_LOOKUP) return RASTER_LOOKUP;
+  const W = AppState.rw, H = AppState.rh;
+  const NX = AppState.gridNX, NY = AppState.gridNY;
+  const x0 = new Int32Array(W), y0 = new Int32Array(H);
+  const fx = new Float32Array(W), fy = new Float32Array(H);
+  for (let x = 0; x < W; x++) {
+    // 节点 0 位于画布左边界 x=0，节点 c 的连续像素坐标为 c * (W / (NX - 1))，像素中心坐标为 x + 0.5
+    const coord = (x + 0.5) / (W / (NX - 1));
+    const cc = Math.min(NX - 1.000001, Math.max(0, coord));
+    x0[x] = Math.floor(cc); fx[x] = cc - x0[x];
+  }
+  for (let y = 0; y < H; y++) {
+    const coord = (y + 0.5) / (H / (NY - 1));
+    const rr = Math.min(NY - 1.000001, Math.max(0, coord));
+    y0[y] = Math.floor(rr); fy[y] = rr - y0[y];
+  }
+  RASTER_LOOKUP = { x0, y0, fx, fy };
+  return RASTER_LOOKUP;
+}
+
+// 双线性插值采样标量网格
+function sampleGridBilinear(grid, lon, lat) {
+  const NX = AppState.gridNX, NY = AppState.gridNY;
+  const stepLon = 360 / (NX - 1), stepLat = MAP_LAT_SPAN / (NY - 1);
+  let fx = (lon - AppState.minMapLon) / stepLon;
+  let fy = (MAP_LAT_MAX - lat) / stepLat;
+  fx = Math.min(NX - 1.000001, Math.max(0, fx));
+  fy = Math.min(NY - 1.000001, Math.max(0, fy));
+  const x0 = Math.floor(fx), y0 = Math.floor(fy), dx = fx - x0, dy = fy - y0;
+  const i = y0 * NX + x0;
+  return grid[i] * (1 - dx) * (1 - dy) + grid[i + 1] * dx * (1 - dy) + grid[i + NX] * (1 - dx) * dy + grid[i + NX + 1] * dx * dy;
+}
+
+// 将网格场绘制到半透明栅格 Canvas（蓝-白-红 / 棕黄-白-蓝绿 / 紫-白-橙）
+function drawScalarLayerToCanvas(kind, grid, layerCanvasObj, opacity, fadeSpan, oceanOnly) {
+  const ctx = layerCanvasObj.ctx, img = layerCanvasObj.img, out = layerCanvasObj.u32;
+  const lut = COLOR_LUTS[kind];
+  const W = AppState.rw, H = AppState.rh, NX = AppState.gridNX;
+  const lk = getRasterLookup();
+  const landRed = AppState.landMaskRed;
+  const maxA = Math.round(opacity * 255);
+  for (let y = 0; y < H; y++) {
+    const yy = lk.y0[y], dy = lk.fy[y], r0 = yy * NX, r1 = r0 + NX;
+    const rowPix = y * W;
+    for (let x = 0; x < W; x++) {
+      const idxP = rowPix + x;
+      const landVal = landRed[idxP];
+      if (oceanOnly && landVal >= 250) { out[idxP] = 0; continue; }
+      const xx = lk.x0[x], dx = lk.fx[x];
+      const v = grid[r0 + xx] * (1 - dx) * (1 - dy) + grid[r0 + xx + 1] * dx * (1 - dy) +
+                grid[r1 + xx] * (1 - dx) * dy + grid[r1 + xx + 1] * dx * dy;
+      let af = fadeSpan > 0 ? Math.min(1, Math.abs(v) / fadeSpan) : 1;
+      if (oceanOnly) {
+        af *= (1 - landVal / 255);
+      } else if (AppState.layers.ssta) {
+        // 多层叠加可读性策略：SSTA 开启时，大洋以蓝白红海温色为主（降水/气压在海面降低不透明度避免互补色混灰），陆地仍满强度显示降水/气压；关闭 SSTA 后大洋自动恢复全强度
+        const lw = landVal / 255;
+        const oceanFactor = kind === 'precip' ? 0.36 : 0.42;
+        af *= oceanFactor * (1 - lw) + 1.0 * lw;
+      }
+      const a = Math.round(maxA * af);
+      if (a <= 2) { out[idxP] = 0; continue; }
+      out[idxP] = ((a << 24) | lut.rgb[lutIndex(lut, v)]) >>> 0;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+// 28℃ 暖池等温线仅在太平洋暖池域内绘制（排除印度洋常年 >28℃ 暖水造成的跨洋连通干扰）
+function isWarmPoolContourLand(mapLon, lat) {
+  if (isLandAtMapLonLat(mapLon, lat)) return true;
+  const lon = fromMapLon(mapLon); // 转为 [-180, 180)
+  // 太平洋域：115°E 向东跨日界线到 68°W；印度洋洋面与亚特兰洋排除
+  const inPacificLon = (lon >= 112) || (lon <= -68);
+  return !inPacificLon || lat < -34 || lat > 34;
+}
+
+function refreshRasterCanvases() {
+  const op = CLIMATE_CONFIG.layerOpacity;
+  if (AppState.layers.ssta) drawScalarLayerToCanvas('ssta', AppState.sstaGrid, AppState.sstaCanvasObj, op.ssta, 0.20, true);
+  if (AppState.layers.precip) drawScalarLayerToCanvas('precip', AppState.precipGrid, AppState.precipCanvasObj, op.precip, 5.0, false);
+  if (AppState.layers.slp) drawScalarLayerToCanvas('slp', AppState.slpGrid, AppState.slpCanvasObj, op.slp, 0.15, false);
+}
+
+/* -------------------- Custom Series renderItem 函数 -------------------- */
+function makeRasterRenderItem(kind) {
+  return function (params, api) {
+    const cObj = kind === 'ssta' ? AppState.sstaCanvasObj : kind === 'precip' ? AppState.precipCanvasObj : AppState.slpCanvasObj;
+    const tl = api.coord([AppState.minMapLon, MAP_LAT_MAX]);
+    const br = api.coord([AppState.maxMapLon, MAP_LAT_MIN]);
+    return {
+      type: 'image', silent: true,
+      style: { image: cObj.canvas, x: tl[0], y: tl[1], width: Math.max(1, br[0] - tl[0]), height: Math.max(1, br[1] - tl[1]) }
+    };
+  };
+}
+
+function renderContour28(params, api) {
+  const children = [];
+  function addSegs(segs, color, width, dash) {
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      const p1 = api.coord([s[0], s[1]]), p2 = api.coord([s[2], s[3]]);
+      const st = { stroke: color, lineWidth: width };
+      if (dash) st.lineDash = dash;
+      children.push({ type: 'line', shape: { x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1] }, style: st });
+    }
+  }
+  addSegs(AppState.clim28Segs, 'rgba(71,85,105,0.72)', 1.35, [5, 4]);
+  addSegs(AppState.cur28Segs, '#b45309', 2.1, null);
+  return { type: 'group', children };
+}
+
+function renderWindArrows(params, api) {
+  const children = [];
+  const pts = AppState.windPoints;
+  // 计算当前地图缩放倍率，使箭头长度随缩放适度放大（默认 zoom=1 时外观保持不变）
+  const pScaleA = api.coord([AppState.minMapLon + 50, 0]), pScaleB = api.coord([AppState.minMapLon + 60, 0]);
+  const zoomScale = Math.max(0.5, Math.hypot(pScaleB[0] - pScaleA[0], pScaleB[1] - pScaleA[1]) / 10 / (AppState.mapW / 360));
+  const zoomBoost = Math.pow(zoomScale, 0.65);
+  for (let i = 0; i < pts.length; i++) {
+    const w = pts[i];
+    const u = w.u, v = w.v;
+    const speed = Math.sqrt(u * u + v * v);
+    const p0 = api.coord([w.mapLon, w.lat]);
+    if (speed < 0.2) {
+      children.push({ type: 'circle', shape: { cx: p0[0], cy: p0[1], r: 2.0 }, style: { fill: 'rgba(15,23,42,0.45)' } });
+      continue;
+    }
+    // 用地理经纬度偏移投影为屏幕向量，保证方向在等距圆柱投影下严格准确
+    const p1 = api.coord([w.mapLon + u * 1.5, w.lat + v * 1.5]);
+    const vx = p1[0] - p0[0], vy = p1[1] - p0[1];
+    const vl = Math.sqrt(vx * vx + vy * vy) || 1;
+    const ux = vx / vl, uy = vy / vl;
+    const len = Math.min(60, Math.max(7, speed * 15) * zoomBoost); // 长度与风速距平大小成正比，并随地图缩放适度放大
+    const tx = p0[0] - ux * len * 0.34, ty = p0[1] - uy * len * 0.34;
+    const tipX = tx + ux * len, tipY = ty + uy * len;
+    const hl = Math.min(10.5, Math.max(5.5, len * 0.34));
+    const nx = tipX - ux * hl, ny = tipY - uy * hl;
+    const hs = 2.2, hh = 6.5;
+    const px = -uy, py = ux;
+    // 注意：ECharts custom series 的 polygon shape.points 必须为二维数组 [[x,y], ...]
+    const points = [
+      [tx + px * hs, ty + py * hs],
+      [nx + px * hs, ny + py * hs],
+      [nx + px * hh, ny + py * hh],
+      [tipX, tipY],
+      [nx - px * hh, ny - py * hh],
+      [nx - px * hs, ny - py * hs],
+      [tx - px * hs, ty - py * hs]
+    ];
+    children.push({
+      type: 'polygon', shape: { points },
+      style: { fill: '#000000', stroke: 'rgba(255,255,255,0.9)', strokeFirst: true, lineWidth: 2.2, lineJoin: 'round' }
+    });
+  }
+  return { type: 'group', children };
+}
+
+function oceanLabelList() {
+  if (AppState.centerLon === 160) {
+    return [
+      { text: '北 太 平 洋', lon: 168, lat: 37, size: 16, rot: 0 },
+      { text: '南 太 平 洋', lon: -130, lat: -34, size: 16, rot: 0 },
+      { text: '印 度 洋', lon: 66, lat: -24, size: 16, rot: 0 },
+      { text: '大 西 洋', lon: -34, lat: -2, size: 15, rot: -Math.PI / 2 },
+      { text: '北 冰 洋', lon: 145, lat: 80, size: 14, rot: 0 }
+    ];
+  }
+  return [
+    { text: '北 太 平 洋', lon: -162, lat: 37, size: 16, rot: 0 },
+    { text: '南 太 平 洋', lon: -128, lat: -34, size: 16, rot: 0 },
+    { text: '印 度 洋', lon: 78, lat: -25, size: 16, rot: 0 },
+    { text: '大 西 洋', lon: -34, lat: 24, size: 16, rot: 0 },
+    { text: '北 冰 洋', lon: 0, lat: 79, size: 14, rot: 0 }
+  ];
+}
+function renderOceanLabels(params, api) {
+  const list = oceanLabelList();
+  return {
+    type: 'group',
+    children: list.map(o => {
+      const p = api.coord([toMapLon(o.lon, AppState.centerLon), o.lat]);
+      return {
+        type: 'text', position: [p[0], p[1]], rotation: o.rot,
+        style: {
+          text: o.text, fill: 'rgba(51, 75, 112, 0.56)', fontSize: o.size, fontWeight: 700,
+          fontFamily: '"Noto Serif SC", "Songti SC", "SimSun", serif',
+          align: 'center', verticalAlign: 'middle'
+        }
+      };
+    })
+  };
+}
+
+// 精确测量文字像素尺寸，保证标签防碰撞计算与最终渲染尺寸完全一致
+let _measureCtx = null;
+function measureLabelBoxWidth(line1, line2, f1, f2) {
+  if (!_measureCtx) _measureCtx = document.createElement('canvas').getContext('2d');
+  const fontFamily = '"Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
+  _measureCtx.font = '700 ' + f1 + 'px ' + fontFamily;
+  const w1 = _measureCtx.measureText(line1).width;
+  _measureCtx.font = '600 ' + f2 + 'px ' + fontFamily;
+  const w2 = _measureCtx.measureText(line2).width;
+  return Math.ceil(Math.max(w1, w2)) + 2;
+}
+
+// 统一计算所有前景标签的固定基准框与避让后的影响标签位置（纯函数，同帧内各系列调用结果一致）
+function computeAnnotationLayout(api) {
+  const cLon = AppState.centerLon;
+  const W = chart ? chart.getWidth() : 1200, H = chart ? chart.getHeight() : 800;
+  const domObs = getOverlayDomObstacles();
+  const fixedOccupied = domObs.slice();
+  const fixedLayout = { slpBadges: [], stationNames: [], ninoBoxRect: null };
+
+  // 1. Niño 3.4 框标题（位置与 renderReferenceLines 一致）
+  const mW = toMapLon(CLIMATE_CONFIG.nino34.west, cLon);
+  const nText = 'Niño 3.4 监测区（ONI 区）';
+  const nW = measureLabelBoxWidth(nText, '', 11, 11) + 13, nH = 24;
+  let bestNR = null, bestNC = Infinity;
+  for (const latTry of [8.8, 13.5, -9.8, 19.0]) {
+    for (const offX of [0, 20, -40]) {
+      const pt = api.coord([mW + offX, latTry]);
+      const x0 = Math.max(8, Math.min(W - nW - 8, pt[0]));
+      const y0 = Math.max(12, Math.min(H - 12, pt[1]));
+      const r = [x0, y0 - nH / 2, x0 + nW, y0 + nH / 2];
+      let ov = 0;
+      for (const ob of domObs) ov += overlapArea(r, ob);
+      if (ov * 10 < bestNC) { bestNC = ov * 10; bestNR = r; }
+      if (ov === 0) break;
+    }
+    if (bestNC === 0) break;
+  }
+  const nRect = bestNR;
+  fixedLayout.ninoBoxRect = nRect;
+  fixedOccupied.push(nRect);
+
+  // 2. 塔希提、达尔文测站：气压图层开启时绘制 SLP 数值徽章；关闭时只绘简短站名（两者不重复绘制）
+  const pT = api.coord([toMapLon(CLIMATE_STATIONS.tahiti.lon, cLon), CLIMATE_STATIONS.tahiti.lat]);
+  const pD = api.coord([toMapLon(CLIMATE_STATIONS.darwin.lon, cLon), CLIMATE_STATIONS.darwin.lat]);
+  if (AppState.layers.slp) {
+    const sT = slpField(CLIMATE_STATIONS.tahiti.lon, CLIMATE_STATIONS.tahiti.lat, AppState.oni, AppState.season);
+    const sD = slpField(CLIMATE_STATIONS.darwin.lon, CLIMATE_STATIONS.darwin.lat, AppState.oni, AppState.season);
+    const defs = [
+      { p: pT, name: '塔希提', v: sT, dx: -78, dy: 36 },
+      { p: pD, name: '达尔文', v: sD, dx: -34, dy: 46 }
+    ];
+    for (const d of defs) {
+      const l1 = d.name + ' SLP', l2 = formatSignedASCII(d.v, 2, ' hPa');
+      const w = measureLabelBoxWidth(l1, l2, 10, 11.5) + 17, h = 39; // 精确外框 + 安全余量
+      let best = null, bestC = Infinity;
+      for (const [fx, fy] of [[1,1],[1,-1],[1.6,0],[0.6,1],[-0.8,1],[-1,0.5],[-1,-0.8],[1.8,1.2],[-1.6,1.2],[0,2.0],[0,-2.0]]) {
+        let lx = Math.max(w/2 + 6, Math.min(W - w/2 - 6, d.p[0] + d.dx * fx));
+        let ly = Math.max(h/2 + 6, Math.min(H - h/2 - 6, d.p[1] + d.dy * fy));
+        // 保证标签不超出屏幕可视安全区
+        if (ly < 6 || ly > H - 6) continue;
+        const r = [lx - w/2, ly - h/2, lx + w/2, ly + h/2];
+        let ov = 0;
+        for (const ob of fixedOccupied) ov += overlapArea(r, ob);
+        const c = ov * 100 + (Math.abs(fx-1)+Math.abs(fy-1)) * 5;
+        if (c < bestC) { bestC = c; best = { lx, ly, r }; }
+        if (ov === 0) break;
+      }
+      if (!best) {
+        // 极端缩放且测站位于屏幕外很远处：放置在画布内靠下安全位置（引线连接）
+        const lx = Math.max(w/2+6, Math.min(W-w/2-6, d.p[0])), ly = H * 0.5;
+        best = { lx, ly, r: [lx-w/2, ly-h/2, lx+w/2, ly+h/2] };
+      }
+      fixedLayout.slpBadges.push({ p: d.p, lx: best.lx, ly: best.ly, l1, l2, v: d.v, rect: best.r });
+      fixedOccupied.push(best.r);
+    }
+  } else {
+    const sDefs = [
+      { p: pT, name: '塔希提', align: 'right', dx: -7, dy: -13 },
+      { p: pD, name: '达尔文', align: 'left', dx: 8, dy: -13 }
+    ];
+    for (const sd of sDefs) {
+      const w = measureLabelBoxWidth(sd.name, '', 10.5, 10.5) + 10, h = 20;
+      const x0 = sd.align === 'right' ? sd.p[0] + sd.dx - w : sd.p[0] + sd.dx;
+      const lx = sd.align === 'right' ? x0 + w / 2 : x0 + w / 2;
+      const ly = sd.p[1] + sd.dy;
+      const rect = [lx - w / 2, ly - h / 2, lx + w / 2, ly + h / 2];
+      fixedLayout.stationNames.push({ lx, ly, text: sd.name, align: 'center', rect });
+      fixedOccupied.push(rect);
+    }
+  }
+
+  // 3. 影响标签：贪心避让（18 组候选偏移，优先原位置，保证框间与 DOM 卡片互不重叠）
+  const impactItems = [];
+  const sOffsetTable = [
+    [1, 1], [1, -0.65], [1, 2.05], [0.78, -1.75], [0.78, 2.55], [1.25, 0.3],
+    [0.55, 1.4], [0.55, -1.3], [1.35, -1.4], [1.5, 1.5], [-0.7, 1], [-0.7, -1],
+    [1, 3.1], [0.4, -2.3], [1.6, -2.2], [1.6, 2.6], [-0.5, 2.2], [-0.5, -2.0]
+  ];
+  for (const item of AppState.impactLabels) {
+    const p = api.coord([toMapLon(item.lon, cLon), item.lat]);
+    if (p[0] < -80 || p[0] > W + 80 || p[1] < -80 || p[1] > H + 80) continue;
+    const c = IMPACT_COLORS[item.kind];
+    let f1 = 11.6, bw = 1.3, r = 4.4;
+    if (item.level === 'strong') { f1 = 12.4; bw = 2.2; r = 5.5; }
+    else if (item.level === 'moderate') { f1 = 12; bw = 1.7; r = 5; }
+    else if (item.level === 'weak') { f1 = 11.2; bw = 1.2; r = 4.2; }
+    if (item.neutral) { f1 = 10.5; bw = 1; r = 3.2; }
+    const f2 = item.neutral ? 10 : 10.5;
+    const estW = measureLabelBoxWidth(item.line1, item.line2, f1, f2) + 2 * 7 + 2 * bw;
+    const estH = 16.5 + 14 + 2 * 4 + 2 * bw + 2; // lineHeight + padding + border + 安全余量
+
+    let bestPos = null, bestCost = Infinity;
+    for (let k = 0; k < sOffsetTable.length; k++) {
+      const lx = Math.max(estW / 2 + 6, Math.min(W - estW / 2 - 6, p[0] + item.dx * sOffsetTable[k][0]));
+      const ly = Math.max(estH / 2 + 6, Math.min(H - estH / 2 - 6, p[1] + item.dy * sOffsetTable[k][1]));
+      const rect = [lx - estW / 2, ly - estH / 2, lx + estW / 2, ly + estH / 2];
+      let ovArea = 0;
+      for (const ob of fixedOccupied) ovArea += overlapArea(rect, ob);
+      const cost = ovArea * 100 + k * 8;
+      if (cost < bestCost) { bestCost = cost; bestPos = { lx, ly, rect }; }
+      if (ovArea === 0) break;
+    }
+    fixedOccupied.push(bestPos.rect);
+    impactItems.push({ item, p, lx: bestPos.lx, ly: bestPos.ly, rect: bestPos.rect, c, f1, f2, bw, r });
+  }
+  const result = { fixedLayout, impactItems };
+  // 保存精确占位框供自动化自检核对（不影响渲染）
+  AppState._lastPlacedRects = {
+    ninoBox: nRect,
+    slpBadges: fixedLayout.slpBadges.map(b => b.rect),
+    stationNames: fixedLayout.stationNames.map(s => s.rect),
+    impactRects: impactItems.map(i => ({ name: i.item.line1, rect: i.rect }))
+  };
+  return result;
+}
+
+// 计算 DOM 悬浮卡片（3D 地球卡片、图例卡）在 ECharts 画布像素坐标中的占位矩形，供标签避让
+function getOverlayDomObstacles() {
+  const rects = [];
+  const stageEl = document.getElementById('worldMap');
+  const sr = stageEl.getBoundingClientRect();
+  const ids = [];
+  if (AppState.viewMode === 'pip') {
+    const gc = document.getElementById('globeCard');
+    if (gc && gc.offsetParent !== null) ids.push('globeCard');
+  }
+  const ml = document.getElementById('mapLegends');
+  if (ml && ml.style.display !== 'none') ids.push('mapLegends');
+  const pc = document.getElementById('probeCard');
+  if (pc && pc.classList.contains('open')) ids.push('probeCard');
+  for (const id of ids) {
+    const r = document.getElementById(id).getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      rects.push([r.left - sr.left - 4, r.top - sr.top - 4, r.right - sr.left + 4, r.bottom - sr.top + 4]);
+    }
+  }
+  return rects;
+}
+function rectsOverlap(a, b, pad) {
+  const p = pad || 0;
+  return !(a[2] + p < b[0] || b[2] + p < a[0] || a[3] + p < b[1] || b[3] + p < a[1]);
+}
+function overlapArea(a, b) {
+  const ox = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
+  const oy = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  return ox > 0 && oy > 0 ? ox * oy : 0;
+}
+
+function renderReferenceLines(params, api) {
+  const cLon = AppState.centerLon;
+  const mW = toMapLon(CLIMATE_CONFIG.nino34.west, cLon), mE = toMapLon(CLIMATE_CONFIG.nino34.east, cLon);
+  const boxLL = [api.coord([mW, 5]), api.coord([mE, 5]), api.coord([mE, -5]), api.coord([mW, -5]), api.coord([mW, 5])];
+  const boxPts = boxLL.map(p => [p[0], p[1]]);
+  const eqA = api.coord([AppState.minMapLon, 0]), eqB = api.coord([AppState.maxMapLon, 0]);
+  const pT = api.coord([toMapLon(CLIMATE_STATIONS.tahiti.lon, cLon), CLIMATE_STATIONS.tahiti.lat]);
+  const pD = api.coord([toMapLon(CLIMATE_STATIONS.darwin.lon, cLon), CLIMATE_STATIONS.darwin.lat]);
+  const L = computeAnnotationLayout(api).fixedLayout;
+  const W = chart ? chart.getWidth() : 1200;
+  // Niño3.4 标题与 nRect 左边对齐
+  const pBoxL = [L.ninoBoxRect[0] + 1, (L.ninoBoxRect[1] + L.ninoBoxRect[3]) / 2];
+  const children = [
+    { type: 'line', shape: { x1: eqA[0], y1: eqA[1], x2: eqB[0], y2: eqB[1] }, style: { stroke: 'rgba(71,85,105,0.32)', lineWidth: 1, lineDash: [3, 5] } },
+    { type: 'polyline', shape: { points: boxPts }, style: { stroke: 'rgba(255,255,255,0.75)', lineWidth: 3.4, fill: 'none' } },
+    { type: 'polyline', shape: { points: boxPts }, style: { stroke: '#0f172a', lineWidth: 1.7, lineDash: [7, 4], fill: 'none' } },
+    {
+      type: 'text', position: pBoxL,
+      style: {
+        text: 'Niño 3.4 监测区（ONI 区）', fill: '#0f172a', fontSize: 11, fontWeight: 700,
+        backgroundColor: 'rgba(255,255,255,0.88)', borderColor: 'rgba(15,23,42,0.25)', borderWidth: 1,
+        borderRadius: 4, padding: [3, 6], align: 'left', verticalAlign: 'middle'
+      }
+    },
+    { type: 'circle', shape: { cx: pT[0], cy: pT[1], r: 4 }, style: { fill: '#7c3aed', stroke: '#ffffff', lineWidth: 1.8 } },
+    { type: 'circle', shape: { cx: pD[0], cy: pD[1], r: 4 }, style: { fill: '#ea580c', stroke: '#ffffff', lineWidth: 1.8 } }
+  ];
+  for (const sn of L.stationNames) {
+    children.push({
+      type: 'text', position: [sn.lx, sn.ly],
+      style: {
+        text: sn.text, fill: sn.text === '塔希提' ? '#3b0764' : '#7c2d12', fontSize: 10.5, fontWeight: 700,
+        backgroundColor: 'rgba(255,255,255,0.86)', padding: [2, 5], borderRadius: 3, align: 'center', verticalAlign: 'middle'
+      }
+    });
+  }
+  return { type: 'group', children };
+}
+
+function renderSlpStations(params, api) {
+  const L = computeAnnotationLayout(api).fixedLayout;
+  const children = [];
+  for (const b of L.slpBadges) {
+    const col = b.v < -0.05 ? '#6d28d9' : b.v > 0.05 ? '#ea580c' : '#64748b';
+    const borderCol = b.v < -0.05 ? 'rgba(124,58,237,0.65)' : b.v > 0.05 ? 'rgba(234,88,12,0.65)' : '#94a3b8';
+    children.push({ type: 'line', shape: { x1: b.p[0], y1: b.p[1], x2: b.lx, y2: b.ly }, style: { stroke: col, lineWidth: 1 } });
+    children.push({
+      type: 'text', position: [b.lx, b.ly],
+      style: {
+        text: '{a|' + b.l1 + '}\n{b|' + b.l2 + '}',
+        align: 'center', verticalAlign: 'middle', backgroundColor: 'rgba(255,255,255,0.92)',
+        borderColor: borderCol, borderWidth: 1.1, borderRadius: 5, padding: [3, 6],
+        rich: {
+          a: { fontSize: 10, fontWeight: 600, fill: '#475569', lineHeight: 13, align: 'center' },
+          b: { fontSize: 11.5, fontWeight: 800, fill: col, lineHeight: 14, align: 'center' }
+        }
+      }
+    });
+  }
+  return { type: 'group', children };
+}
+
+function renderImpactLabels(params, api) {
+  const lay = computeAnnotationLayout(api);
+  const children = [];
+  for (const it of lay.impactItems) {
+    const item = it.item, p = it.p, lx = it.lx, ly = it.ly, c = it.c;
+    const bg = item.neutral ? 'rgba(248,250,252,0.92)' : c.bg;
+    children.push({ type: 'circle', shape: { cx: p[0], cy: p[1], r: it.r + 4.5 }, style: { fill: 'rgba(0,0,0,0)', stroke: c.border, lineWidth: item.level === 'strong' ? 1.3 : 0, opacity: item.level === 'strong' ? 0.42 : 0 } });
+    children.push({ type: 'line', shape: { x1: p[0], y1: p[1], x2: lx, y2: ly }, style: { stroke: c.border, lineWidth: 1.15, opacity: item.neutral ? 0.55 : 0.88 } });
+    children.push({ type: 'circle', shape: { cx: p[0], cy: p[1], r: it.r }, style: { fill: c.dot, stroke: '#ffffff', lineWidth: 1.5 } });
+    children.push({
+      type: 'text', position: [lx, ly],
+      style: {
+        text: '{a|' + item.line1 + '}\n{b|' + item.line2 + '}',
+        align: 'center', verticalAlign: 'middle',
+        backgroundColor: bg, borderColor: c.border, borderWidth: it.bw, borderRadius: 6, padding: [4, 7], opacity: 0.95,
+        rich: {
+          a: { fontSize: it.f1, fontWeight: 700, fill: c.fg, lineHeight: 16.5, align: 'center' },
+          b: { fontSize: it.f2, fontWeight: 600, fill: item.neutral ? '#64748b' : '#334155', lineHeight: 14, align: 'center' }
+        }
+      }
+    });
+  }
+  return { type: 'group', children };
+}
+
+function renderProbeMarker(params, api) {
+  if (!AppState.probe) return { type: 'group', children: [] };
+  const p = api.coord([toMapLon(AppState.probe.lon, AppState.centerLon), AppState.probe.lat]);
+  return {
+    type: 'group',
+    children: [
+      { type: 'circle', shape: { cx: p[0], cy: p[1], r: 11 }, style: { fill: 'rgba(14,165,233,0.12)', stroke: '#0284c7', lineWidth: 2 } },
+      { type: 'circle', shape: { cx: p[0], cy: p[1], r: 4 }, style: { fill: '#0284c7', stroke: '#ffffff', lineWidth: 1.5 } }
+    ]
+  };
+}
+
+/* -------------------- 初始化与更新 ECharts -------------------- */
+function computeLayoutSize() {
+  const stage = document.getElementById('mapStage');
+  const cw = stage.clientWidth || 1200, ch = stage.clientHeight || 800;
+  const s = Math.min((cw - 20) / 360, (ch - 16) / MAP_LAT_SPAN);
+  AppState.mapW = Math.round(360 * s * 100) / 100;
+  AppState.mapH = AppState.mapW * MAP_LAT_SPAN / 360;
+  return AppState.mapW;
+}
+
+function buildFullChartOption() {
+  computeLayoutSize();
+  return {
+    animation: false,
+    tooltip: { show: false },
+    geo: {
+      id: BASE_GEO_OPTION_ID,
+      map: currentMapKey(),
+      roam: true,
+      layoutCenter: ['50%', '50%'],
+      layoutSize: AppState.mapW,
+      boundingCoords: [[AppState.minMapLon, MAP_LAT_MAX], [AppState.maxMapLon, MAP_LAT_MIN]],
+      aspectScale: 1,
+      zoom: 1,
+      center: [AppState.centerLon, (MAP_LAT_MIN + MAP_LAT_MAX) / 2],
+      scaleLimit: { min: 0.85, max: 14 },
+      itemStyle: { areaColor: '#e4e7eb', borderColor: '#94a3b8', borderWidth: 0.65 },
+      emphasis: { disabled: true },
+      select: { disabled: true }
+    },
+    series: [
+      { id: 'raster-slp', type: 'custom', coordinateSystem: 'geo', z: 2, silent: true, renderItem: makeRasterRenderItem('slp'), data: [0] },
+      { id: 'raster-ssta', type: 'custom', coordinateSystem: 'geo', z: 3, silent: true, renderItem: makeRasterRenderItem('ssta'), data: [0] },
+      { id: 'raster-precip', type: 'custom', coordinateSystem: 'geo', z: 4, silent: true, renderItem: makeRasterRenderItem('precip'), data: [0] },
+      {
+        id: 'border-map', type: 'map', map: currentMapKey(), geoIndex: 0, z: 5, silent: true,
+        itemStyle: { areaColor: 'rgba(0,0,0,0)', borderColor: '#475569', borderWidth: 0.8 },
+        emphasis: { disabled: true }, select: { disabled: true }, data: []
+      },
+      { id: 'contour28', type: 'custom', coordinateSystem: 'geo', z: 7, silent: true, renderItem: renderContour28, data: [0] },
+      { id: 'ocean-labels', type: 'custom', coordinateSystem: 'geo', z: 8, silent: true, renderItem: renderOceanLabels, data: [0] },
+      { id: 'ref-lines', type: 'custom', coordinateSystem: 'geo', z: 16, silent: true, renderItem: renderReferenceLines, data: [0] },
+      { id: 'slp-stations', type: 'custom', coordinateSystem: 'geo', z: 17, silent: true, renderItem: renderSlpStations, data: [0] },
+      { id: 'wind-arrows', type: 'custom', coordinateSystem: 'geo', z: 19, silent: true, renderItem: renderWindArrows, data: [0] },
+      { id: 'impact-labels', type: 'custom', coordinateSystem: 'geo', z: 24, silent: true, renderItem: renderImpactLabels, data: [0] },
+      { id: 'probe-marker', type: 'custom', coordinateSystem: 'geo', z: 30, silent: true, renderItem: renderProbeMarker, data: [] }
+    ]
+  };
+}
+
+function syncAllSeries() {
+  if (!chart) return;
+  AppState.tick++;
+  const t = AppState.tick, L = AppState.layers;
+  chart.setOption({
+    series: [
+      { id: 'raster-slp', data: L.slp ? [t] : [] },
+      { id: 'raster-ssta', data: L.ssta ? [t] : [] },
+      { id: 'raster-precip', data: L.precip ? [t] : [] },
+      { id: 'contour28', data: L.ssta ? [t] : [] },
+      { id: 'ocean-labels', data: [t] },
+      { id: 'ref-lines', data: [t] },
+      { id: 'slp-stations', data: L.slp ? [t] : [] },
+      { id: 'wind-arrows', data: L.wind ? [t] : [] },
+      { id: 'impact-labels', data: L.impact ? [t] : [] },
+      { id: 'probe-marker', data: AppState.probe ? [t] : [] }
+    ]
+  });
+  updateLegendsVisibility();
+}
+
+function updateLegendsVisibility() {
+  const L = AppState.layers;
+  document.getElementById('lgSsta').style.display = L.ssta ? '' : 'none';
+  const lgc = document.getElementById('lgContour'); if (lgc) lgc.style.display = L.ssta ? '' : 'none';
+  document.getElementById('lgPrecip').style.display = L.precip ? '' : 'none';
+  document.getElementById('lgSlp').style.display = L.slp ? '' : 'none';
+  document.getElementById('lgWind').style.display = L.wind ? '' : 'none';
+  const anyLegend = L.ssta || L.precip || L.slp || L.wind;
+  document.getElementById('mapLegends').style.display = anyLegend ? '' : 'none';
+}
+
+// 统一状态变更入口（节流至每帧最多一次完整计算）
+function scheduleRender(immediate) {
+  if (immediate) {
+    if (rafUpdatePending) { cancelAnimationFrame(rafUpdatePending); rafUpdatePending = false; }
+    performUpdate();
+    return;
+  }
+  if (rafUpdatePending) return;
+  rafUpdatePending = requestAnimationFrame(() => {
+    rafUpdatePending = false;
+    performUpdate();
+  });
+}
+function performUpdate() {
+  computeScalarGrids();
+  refreshRasterCanvases();
+  syncAllSeries();
+  updateNumericPanels();
+  updateProbeCard();
+  if (window.Globe3D && typeof window.Globe3D.update === 'function') {
+    window.Globe3D.update(AppState.oni, AppState.season, AppState.layers, AppState.impactLabels, AppState.probe);
+  }
+}
+
+function setONI(val, immediate) {
+  const v = Math.max(CLIMATE_CONFIG.oniMin, Math.min(CLIMATE_CONFIG.oniMax, Math.round(val * 10) / 10));
+  AppState.oni = v;
+  scheduleRender(!!immediate);
+}
+
+function resetMapView() {
+  if (!chart) return;
+  chart.setOption({
+    geo: {
+      layoutCenter: ['50%', '50%'], layoutSize: computeLayoutSize(),
+      center: [AppState.centerLon, (MAP_LAT_MIN + MAP_LAT_MAX) / 2], zoom: 1
+    }
+  });
+}
+
+function switchCenterLon(centerLon) {
+  if (AppState.centerLon === centerLon) return;
+  AppState.centerLon = centerLon;
+  rebuildSpatialContext();
+  computeScalarGrids();
+  refreshRasterCanvases();
+  chart.setOption(buildFullChartOption(), { notMerge: true });
+  syncAllSeries();
+}
+
+/* -------------------- 实时数值面板、沃克环流示意与探针 -------------------- */
+function setBadge(el, cls) {
+  el.textContent = cls.label;
+  el.className = 'state-badge ' + cls.type + (cls.level === 'strong' ? ' strong' : '');
+}
+
+function updateNumericPanels() {
+  const oni = AppState.oni, season = AppState.season;
+  const sc = CLIMATE_CONFIG.seasonal[season];
+  const cls = classifyONI(oni);
+  const soi = soiValue(oni, season);
+  const slpT = slpField(CLIMATE_STATIONS.tahiti.lon, CLIMATE_STATIONS.tahiti.lat, oni, season);
+  const slpD = slpField(CLIMATE_STATIONS.darwin.lon, CLIMATE_STATIONS.darwin.lat, oni, season);
+  const grad = westEastGradientAnomaly(oni, season);
+  const trade = equatorialTradeAnomaly(oni, season);
+  const n34 = nino34SST(oni, season);
+  const wp = AppState.warmPoolInfo;
+
+  document.getElementById('subOniValue').textContent = formatSigned(oni, 1, ' ℃');
+  document.getElementById('subSeasonChip').textContent = sc.label;
+  setBadge(document.getElementById('subStateBadge'), cls);
+  setBadge(document.getElementById('panelStatePill'), cls);
+  document.getElementById('headerOniPointer').style.left = (((oni - CLIMATE_CONFIG.oniMin) / (CLIMATE_CONFIG.oniMax - CLIMATE_CONFIG.oniMin)) * 100).toFixed(2) + '%';
+
+  document.getElementById('panelOniValue').innerHTML = formatSigned(oni, 1, '') + '<small>℃</small>';
+  document.getElementById('panelOniValue').style.color = cls.color;
+  const slider = document.getElementById('oniSlider');
+  slider.value = oni.toFixed(1);
+
+  // 快捷按钮高亮
+  document.getElementById('btnStrongLa').classList.toggle('active', Math.abs(oni + 1.8) < 0.051);
+  document.getElementById('btnNeutral').classList.toggle('active', Math.abs(oni) < 0.051);
+  document.getElementById('btnStrongEl').classList.toggle('active', Math.abs(oni - 1.8) < 0.051);
+
+  // 季节系数
+  document.getElementById('coefChips').innerHTML =
+    '<span class="coef-chip">远海SST ×' + sc.sstaRemote.toFixed(2) + '</span>' +
+    '<span class="coef-chip">降水 ×' + sc.precipAmplitude.toFixed(2) + '</span>' +
+    '<span class="coef-chip">风场 ×' + sc.windAmplitude.toFixed(2) + '</span>' +
+    '<span class="coef-chip">气压 ×' + sc.slpAmplitude.toFixed(2) + '</span>';
+  document.getElementById('seasonNote').textContent = sc.note;
+
+  // 核心四指标
+  document.getElementById('metricOni').textContent = formatSignedASCII(oni, 2, ' ℃');
+  document.getElementById('metricOni').style.color = cls.color;
+  document.getElementById('metricOniSub').textContent = cls.label + '（' + sc.shortLabel + '）';
+
+  document.getElementById('metricSoi').textContent = formatSignedASCII(soi, 1, '');
+  document.getElementById('metricSoi').style.color = soi < -0.1 ? '#dc2626' : soi > 0.1 ? '#2563eb' : '#0f172a';
+  document.getElementById('metricSoiSub').textContent = soi < -0.1 ? '负值 · 塔希提低压距平主导（El Niño）' : soi > 0.1 ? '正值 · 塔希提高压距平主导（La Niña）' : 'SOI ≈ 0 · 南方涛动中性';
+  document.getElementById('soiMarker').style.left = Math.max(0.5, Math.min(99.5, (soi + 30) / 60 * 100)).toFixed(2) + '%';
+
+  document.getElementById('metricNino34').textContent = n34.sst.toFixed(2) + ' ℃';
+  document.getElementById('metricNino34Sst').textContent = '距平 ' + formatSignedASCII(n34.ssta, 2, '℃') + '（与ONI 1:1）';
+
+  document.getElementById('metricTrade').textContent = formatSignedASCII(trade, 2, ' m/s');
+  document.getElementById('metricTrade').style.color = trade > 0.03 ? '#dc2626' : trade < -0.03 ? '#2563eb' : '#0f172a';
+  document.getElementById('metricTradeSub').textContent = trade > 0.03 ? '西风异常（向东）→ 信风减弱' : trade < -0.03 ? '东风异常（向西）→ 信风增强' : 'u ≈ 0 → 信风常年强度';
+
+  document.getElementById('kvTahiti').textContent = formatSignedASCII(slpT, 2, ' hPa') + (slpT < -0.05 ? '（低）' : slpT > 0.05 ? '（高）' : '');
+  document.getElementById('kvDarwin').textContent = formatSignedASCII(slpD, 2, ' hPa') + (slpD < -0.05 ? '（低）' : slpD > 0.05 ? '（高）' : '');
+  document.getElementById('kvGrad').textContent = formatSignedASCII(grad, 2, ' ℃') + (grad < -0.03 ? '（减弱）' : grad > 0.03 ? '（增强）' : '（常年）');
+  document.getElementById('kvWarmPool').textContent = wp.shortText + (wp.shift > 0.8 ? '（东移）' : wp.shift < -0.8 ? '（西伸）' : '（常年）');
+
+  // 地图提示条
+  const notice = document.getElementById('mapNotice');
+  notice.style.borderLeftColor = cls.color;
+  if (Math.abs(oni) <= 0.05) {
+    notice.textContent = '当前为中性态（ONI = 0.0 ℃）：各距平场为 0，28℃ 暖池边界、沃克环流与信风处于常年气候态。拖动 ONI 滑块查看响应；悬停查看任意点数值，单击固定探针。';
+  } else {
+    const tradeTxt = trade > 0 ? '信风减弱（西风距平）' : '信风增强（东风距平）';
+    const wpTxt = wp.shift > 0.8 ? '暖池东界东移' : wp.shift < -0.8 ? '暖池西伸增强' : '暖池边界稳定';
+    notice.textContent = cls.fullLabel + '（' + sc.shortLabel + '）：Niño 3.4 SSTA ' + formatSigned(oni, 1, '℃') + '，' + tradeTxt + '，SOI ' + formatSigned(soi, 1, '') + '，' + wpTxt + '，降水距平随 ONI 线性变化。';
+  }
+
+  updateWalkerSVG(oni, season, wp, trade);
+}
+
+function updateWalkerSVG(oni, season, wp, trade) {
+  // SVG 横轴精确线性映射：120°E(virtual 120) → x=24；135° 跨度 → x=304（2.074 px/度）
+  const scaleX = 280 / 135;
+  const toX = (xVirt) => 24 + (xVirt - 120) * scaleX;
+  // 暖池宽度与对流上升支位置
+  const wpX = wp && wp.x !== null ? wp.x : 192;
+  const warmEdgeX = Math.max(36, Math.min(306, toX(wpX)));
+  document.getElementById('wkWarmPool').setAttribute('width', (warmEdgeX - 20).toFixed(1));
+
+  let xEConv = Math.max(122, Math.min(242, 142 + oni * 28)); // 对流加热中心随 ONI 东移
+  const xRise = toX(xEConv);
+  const xComp = oni > 0.08 ? 50 : 290;
+  document.getElementById('wkCloud').setAttribute('transform', 'translate(' + xRise.toFixed(1) + ', 96)');
+  const rise = document.getElementById('wkRiseArrow');
+  rise.setAttribute('x1', xRise.toFixed(1)); rise.setAttribute('x2', xRise.toFixed(1));
+  rise.setAttribute('stroke-width', (2.8 + Math.min(2, Math.abs(oni)) * 1.1).toFixed(2));
+
+  const comp = document.getElementById('wkCompArrow');
+  comp.setAttribute('x1', xComp); comp.setAttribute('x2', xComp);
+  if (oni > 0.08) {
+    comp.setAttribute('y1', 62); comp.setAttribute('y2', 112); comp.setAttribute('opacity', '1');
+  } else {
+    // 常年与拉尼娜时东部下沉补偿
+    comp.setAttribute('y1', 60); comp.setAttribute('y2', 112); comp.setAttribute('opacity', oni < -0.08 ? '1' : '0.72');
+  }
+  const compLbl = document.getElementById('wkCompLabel');
+  compLbl.setAttribute('x', xComp); compLbl.setAttribute('y', 52);
+  compLbl.setAttribute('text-anchor', 'middle');
+  compLbl.textContent = oni > 0.08 ? '西太异常下沉' : oni < -0.08 ? '东太下沉增强' : '东部下沉（常年）';
+  compLbl.setAttribute('fill', oni > 0.08 || oni < -0.08 ? '#1d4ed8' : '#64748b');
+
+  // 表层信风（东 → 西）长度代表强度变化
+  const L = Math.max(28, Math.min(136, 88 - oni * 24));
+  const tradeEl = document.getElementById('wkTradeArrow');
+  tradeEl.setAttribute('x1', 300); tradeEl.setAttribute('x2', (300 - L).toFixed(1));
+  tradeEl.setAttribute('stroke-width', (2.4 + L / 50).toFixed(2));
+  const tLbl = document.getElementById('wkTradeLabel');
+  tLbl.textContent = oni > 0.08 ? '信风减弱' : oni < -0.08 ? '信风增强' : '常年信风';
+  tLbl.setAttribute('fill', oni > 0.08 ? '#b91c1c' : oni < -0.08 ? '#1d4ed8' : '#0f766e');
+
+  // 高空回流连接上升支与补偿下沉支
+  const up = document.getElementById('wkUpperWind');
+  up.setAttribute('x1', xRise.toFixed(1));
+  up.setAttribute('x2', (xComp + (xComp < xRise ? 14 : -14)).toFixed(1));
+  const upLbl = document.getElementById('wkUpperLabel');
+  upLbl.textContent = oni > 0.08 ? '高空回流西移补偿（Walker 调整）' : '高空回流（西 → 东）';
+
+  // 温跃层倾斜：El Niño 东深西浅（变平），La Niña 西深东浅（更陡）
+  const yW = 138 - oni * 2.5, yE = 123 + oni * 5.5;
+  document.getElementById('wkThermocline').setAttribute('d', 'M22,' + yW.toFixed(1) + ' Q170,' + ((yW + yE) / 2 + 3).toFixed(1) + ' 318,' + yE.toFixed(1));
+
+  const diag = document.getElementById('walkerDiagnosis');
+  const seasonTail = season === 'summer' ? '当前为夏季模态，非海温类遥相关整体弱于冬季。' : '当前为冬季模态，遥相关信号最显著。';
+  if (oni > 0.5) {
+    diag.textContent = '厄尔尼诺模态：赤道东风信风减弱（西风距平），沃克环流上升支东移至日界线以东东太暖水区，西太出现补偿性下沉；暖池东移、海温西暖东冷梯度减弱，塔希提气压偏低、达尔文气压偏高，SOI 为负。' + seasonTail;
+  } else if (oni < -0.5) {
+    diag.textContent = '拉尼娜模态：赤道信风增强（东风距平），沃克环流增强且上升支集中西移至西太暖池上空，东部冷舌下沉增强；暖池西伸、海温梯度增大，塔希提气压偏高、达尔文气压偏低，SOI 为正。' + seasonTail;
+  } else {
+    diag.textContent = '中性模态：赤道信风维持常年东→西吹拂，上升支位于西太平洋暖池上空、东太平洋冷舌下沉，构成正常沃克环流；西暖东冷海温梯度正常，塔希提与达尔文气压距平接近 0，SOI ≈ 0。' + (Math.abs(oni) > 0.05 ? '（当前 |ONI| ≤ 0.5，属中性区间弱波动）' : '');
+  }
+}
+
+// 探针位置与详情
+function findLocationInfo(lon, lat) {
+  const mapLon = toMapLon(lon, AppState.centerLon);
+  const c = findCountryAt(mapLon, lat, AppState.hoverIndex);
+  if (c) {
+    return { isLand: true, place: c.zh + (c.zh !== c.en ? '（' + c.en + '）' : ''), shortPlace: c.zh };
+  }
+  const ocean = describeOceanZone(lon, lat);
+  return { isLand: false, place: ocean, shortPlace: ocean };
+}
+
+function setProbe(lon, lat, from3D) {
+  AppState.probe = { lon: wrapLon180(lon), lat: Math.max(MAP_LAT_MIN, Math.min(MAP_LAT_MAX, lat)) };
+  document.getElementById('probeCard').classList.add('open');
+  updateProbeCard();
+  syncAllSeries();
+  if (typeof window.Globe3D !== 'undefined' && window.Globe3D) {
+    window.Globe3D.setProbe(AppState.probe.lon, AppState.probe.lat, !from3D);
+  }
+}
+
+function updateProbeCard() {
+  if (!AppState.probe) return;
+  const lon = AppState.probe.lon, lat = AppState.probe.lat, oni = AppState.oni, season = AppState.season;
+  const info = findLocationInfo(lon, lat);
+  const ssta = sstaField(lon, lat, oni, season), p = precipField(lon, lat, oni, season);
+  const slp = slpField(lon, lat, oni, season), w = windField(lon, lat, oni, season);
+  document.getElementById('probeLoc').textContent = formatLonDir(lon, 1) + '，' + formatLatDir(lat, 1) + ' · ' + info.shortPlace;
+  document.getElementById('probeGrid').innerHTML =
+    '<span>海温距平 <b style="color:#dc2626">' + formatSignedASCII(ssta, 2, '℃') + '</b></span>' +
+    '<span>降水距平 <b style="color:#0f766e">' + formatSignedASCII(Math.round(p * 10) / 10, 1, '%') + '</b></span>' +
+    '<span>风矢 u/v <b>' + formatSignedASCII(w.u, 1) + '/' + formatSignedASCII(w.v, 1) + '</b></span>' +
+    '<span>气压距平 <b style="color:#7c3aed">' + formatSignedASCII(slp, 2, 'hPa') + '</b></span>';
+}
+
+/* -------------------- 悬停浮窗与地图鼠标交互 -------------------- */
+function bindMapInteractions() {
+  // 关键修复：ECharts geo 漫游（滚轮缩放/拖拽平移）时，确保所有 custom 图层按最新 api.coord 同步重投影，
+  // 否则海温栅格、风矢与文字标注会停留在旧屏幕位置而脱离国家边界。
+  let inRoamSync = false;
+  chart.on('georoam', function () {
+    if (inRoamSync) return;
+    inRoamSync = true;
+    syncAllSeries();
+    inRoamSync = false;
+  });
+
+  const zr = chart.getZr();
+  const tip = document.getElementById('mapTooltip');
+  let downInfo = null;
+  let isDraggingMap = false;
+
+  function hideTip() { tip.style.display = 'none'; }
+
+  function pointToLonLat(offsetX, offsetY) {
+    const coord = chart.convertFromPixel({ geoIndex: 0 }, [offsetX, offsetY]);
+    if (!coord || isNaN(coord[0]) || isNaN(coord[1])) return null;
+    const mapLon = coord[0], lat = coord[1];
+    if (mapLon < AppState.minMapLon - 0.01 || mapLon > AppState.maxMapLon + 0.01 || lat < MAP_LAT_MIN - 0.01 || lat > MAP_LAT_MAX + 0.01) return null;
+    return { mapLon: Math.max(AppState.minMapLon, Math.min(AppState.maxMapLon, mapLon)), lon: fromMapLon(mapLon), lat };
+  }
+
+  function motionDirectionName(u, v) {
+    if (Math.abs(u) < 0.05 && Math.abs(v) < 0.05) return '静稳';
+    const dirs = ['东', '东北', '北', '西北', '西', '西南', '南', '东南'];
+    const ang = Math.atan2(v, u) * 180 / Math.PI; // 0 东, 90 北, 180 西, -90 南
+    const idx = Math.round(((ang % 360 + 360) % 360) / 45) % 8;
+    return '吹向' + dirs[idx];
+  }
+
+  zr.on('mousemove', function (e) {
+    if (downInfo && (e.event.buttons & 1)) {
+      const dx = e.offsetX - downInfo.x, dy = e.offsetY - downInfo.y;
+      if (dx * dx + dy * dy > 25) { isDraggingMap = true; downInfo.moved = true; }
+    }
+    if (isDraggingMap) { hideTip(); return; }
+    const ll = pointToLonLat(e.offsetX, e.offsetY);
+    if (!ll) { hideTip(); return; }
+    const lon = ll.lon, lat = ll.lat, oni = AppState.oni, season = AppState.season;
+    const info = findLocationInfo(lon, lat);
+    const ssta = sstaField(lon, lat, oni, season), p = precipField(lon, lat, oni, season);
+    const slp = slpField(lon, lat, oni, season), w = windField(lon, lat, oni, season);
+    const ws = Math.sqrt(w.u * w.u + w.v * w.v);
+    const in34 = inNino34(lon, lat);
+    const sstaCol = ssta > 0.05 ? '#fca5a5' : ssta < -0.05 ? '#93c5fd' : '#f8fafc';
+    const pCol = p > 0.5 ? '#5eead4' : p < -0.5 ? '#fbbf24' : '#f8fafc';
+    const slpCol = slp > 0.02 ? '#fdba74' : slp < -0.02 ? '#c4b5fd' : '#f8fafc';
+
+    tip.innerHTML =
+      '<div class="tt-head">' + formatLonDir(lon, 1) + '，' + formatLatDir(lat, 1) + '</div>' +
+      '<div class="tt-sub">' + info.place + (info.isLand ? ' · 陆地' : ' · 海洋') + '</div>' +
+      '<div class="tt-row"><span class="lbl">海温异常 SSTA</span><span class="val mono" style="color:' + sstaCol + '">' + formatSignedASCII(ssta, 2, ' ℃') + (info.isLand ? ' <span style="font-size:10px;color:#94a3b8;font-weight:400">背景参考</span>' : '') + '</span></div>' +
+      '<div class="tt-row"><span class="lbl">降水异常</span><span class="val mono" style="color:' + pCol + '">' + formatSignedASCII(p, 1, ' %') + '</span></div>' +
+      '<div class="tt-row"><span class="lbl">气压异常 SLP</span><span class="val mono" style="color:' + slpCol + '">' + formatSignedASCII(slp, 2, ' hPa') + '</span></div>' +
+      '<div class="tt-row"><span class="lbl">风场距平 (u, v)</span><span class="val mono">' + formatSignedASCII(w.u, 2) + ', ' + formatSignedASCII(w.v, 2) + ' m/s</span></div>' +
+      '<div class="tt-row"><span class="lbl">风速距平大小</span><span class="val mono">' + ws.toFixed(2) + ' m/s · ' + motionDirectionName(w.u, w.v) + '</span></div>' +
+      '<div class="tt-foot">' + (in34 ? '★ 当前点位于 Niño 3.4 区：SSTA 与 ONI 严格 1:1 对应<br>' : '') +
+      (info.isLand ? '注：SSTA 物理上仅存在于海表，陆地位置数值为邻域网格背景场参考。<br>' : '') +
+      '季节：' + CLIMATE_CONFIG.seasonal[season].shortLabel + ' · 单击此处固定探针</div>';
+    tip.style.display = 'block';
+    const tw = 292, th = tip.offsetHeight || 210;
+    let left = e.event.clientX + 16, top = e.event.clientY + 16;
+    if (left + tw > window.innerWidth - 8) left = e.event.clientX - tw - 16;
+    if (top + th > window.innerHeight - 8) top = Math.max(8, e.event.clientY - th - 16);
+    tip.style.left = Math.max(8, left) + 'px';
+    tip.style.top = Math.max(8, top) + 'px';
+  });
+
+  zr.on('mousedown', function (e) {
+    downInfo = { x: e.offsetX, y: e.offsetY, moved: false };
+    isDraggingMap = false;
+  });
+  zr.on('mouseup', function (e) {
+    const moved = isDraggingMap || (downInfo && downInfo.moved);
+    downInfo = null;
+    if (!moved) {
+      const ll = pointToLonLat(e.offsetX, e.offsetY);
+      if (ll) setProbe(ll.lon, ll.lat, false);
+    }
+    isDraggingMap = false;
+  });
+  zr.on('globalout', function () { hideTip(); downInfo = null; isDraggingMap = false; });
+}
+
+function syncLegendLabelsFromConfig() {
+  const cfg = CLIMATE_CONFIG;
+  const fmtTicks = (id, mn, mx, digits) => {
+    const els = document.querySelectorAll('#' + id + ' .lg-ticks span');
+    // 对称区间五刻度：min, min/2, 0, max/2, max
+    const cleanVals = [mn, mn / 2, 0, mx / 2, mx];
+    els.forEach((el, i) => { el.textContent = (cleanVals[i] > 0 ? '+' : '') + cleanVals[i].toFixed(digits).replace(/\.0$/, ''); });
+  };
+  fmtTicks('lgSsta', cfg.sstaColorRange[0], cfg.sstaColorRange[1], 1);
+  fmtTicks('lgPrecip', cfg.precipColorRange[0], cfg.precipColorRange[1], 0);
+  fmtTicks('lgSlp', cfg.slpColorRange[0], cfg.slpColorRange[1], 1);
+}
+
+function initChart2D() {
+  syncLegendLabelsFromConfig();
+  const dom = document.getElementById('worldMap');
+  chart = echarts.init(dom, null, { renderer: 'canvas' });
+  rebuildSpatialContext();
+  computeScalarGrids();
+  refreshRasterCanvases();
+  chart.setOption(buildFullChartOption(), { notMerge: true });
+  bindMapInteractions();
+
+  // 自适应窗口尺寸：保持等距圆柱投影 1°经度 = 1°纬度 的像素比例
+  const ro = new ResizeObserver(() => {
+    computeLayoutSize();
+    chart.resize();
+    chart.setOption({ geo: { layoutSize: AppState.mapW, layoutCenter: ['50%', '50%'] } });
+  });
+  ro.observe(document.getElementById('mapStage'));
+
+  bindUIControls();
+  performUpdate();
+}
+
+function bindUIControls() {
+  const slider = document.getElementById('oniSlider');
+  slider.addEventListener('input', function () { setONI(parseFloat(this.value), false); });
+
+  document.getElementById('btnStrongLa').addEventListener('click', () => setONI(-1.8, true));
+  document.getElementById('btnNeutral').addEventListener('click', () => setONI(0, true));
+  document.getElementById('btnStrongEl').addEventListener('click', () => setONI(1.8, true));
+  document.getElementById('resetAllBtn').addEventListener('click', () => {
+    AppState.oni = 0;
+    scheduleRender(true);
+    resetMapView();
+  });
+
+  document.getElementById('seasonSelect').addEventListener('change', function () {
+    AppState.season = this.value;
+    scheduleRender(true);
+  });
+
+  const layerMap = { chkSsta: 'ssta', chkPrecip: 'precip', chkWind: 'wind', chkSlp: 'slp', chkImpact: 'impact' };
+  Object.keys(layerMap).forEach(id => {
+    document.getElementById(id).addEventListener('change', function () {
+      AppState.layers[layerMap[id]] = this.checked;
+      refreshRasterCanvases();
+      syncAllSeries();
+      if (window.Globe3D) window.Globe3D.updateLayers(AppState.layers);
+    });
+  });
+
+  document.getElementById('centerLonSelect').addEventListener('change', function () {
+    switchCenterLon(parseInt(this.value, 10));
+  });
+  document.getElementById('resetViewBtn').addEventListener('click', resetMapView);
+  document.getElementById('probeCloseBtn').addEventListener('click', () => {
+    AppState.probe = null;
+    document.getElementById('probeCard').classList.remove('open');
+    syncAllSeries();
+    if (window.Globe3D) window.Globe3D.clearProbe();
+  });
+
+  // 视图模式切换（pip / 2d / 3d）
+  function setViewMode(mode) {
+    AppState.viewMode = mode;
+    const stage = document.getElementById('mapStage');
+    stage.classList.remove('view-pip', 'view-2d', 'view-3d');
+    stage.classList.add('view-' + mode);
+    document.querySelectorAll('[data-viewmode]').forEach(b => b.classList.toggle('active', b.dataset.viewmode === mode));
+    setTimeout(() => {
+      computeLayoutSize();
+      chart.resize();
+      chart.setOption({ geo: { layoutSize: AppState.mapW } });
+      syncAllSeries();
+      if (window.Globe3D) window.Globe3D.resize();
+    }, 30);
+  }
+  document.querySelectorAll('[data-viewmode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.viewmode === '3d' && (!window.Globe3D || !window.Globe3D.isReady())) {
+        document.getElementById('globeFallback').style.display = 'flex';
+        setViewMode('pip');
+        return;
+      }
+      setViewMode(btn.dataset.viewmode);
+    });
+  });
+
+  // 3D 卡片按钮
+  document.getElementById('globeResetBtn').addEventListener('click', () => {
+    if (window.Globe3D) window.Globe3D.resetView();
+  });
+  document.getElementById('globeSpinBtn').addEventListener('click', function () {
+    if (!window.Globe3D) return;
+    const on = window.Globe3D.toggleSpin();
+    this.classList.toggle('active', on);
+  });
+  document.getElementById('globeFoldBtn').addEventListener('click', function () {
+    const card = document.getElementById('globeCard');
+    if (AppState.viewMode === '3d') {
+      setViewMode('pip');
+      card.classList.remove('collapsed');
+      this.textContent = '折叠';
+      return;
+    }
+    const collapsed = card.classList.toggle('collapsed');
+    this.textContent = collapsed ? '展开' : '折叠';
+    if (!collapsed && window.Globe3D) setTimeout(() => window.Globe3D.resize(), 20);
+  });
+
+  // 科学说明弹窗
+  const modal = document.getElementById('methodModal');
+  document.getElementById('methodBtn').addEventListener('click', () => modal.classList.add('open'));
+  document.getElementById('methodCloseBtn').addEventListener('click', () => modal.classList.remove('open'));
+  modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') modal.classList.remove('open'); });
+}
+
+
+/* ===================== Three.js 交互式 3D 地球联动模块 ===================== */
+(function () {
+  const DEG = Math.PI / 180;
+  let ready = false;
+  let renderer, scene, camera, earthMesh, globeTex, globeCtx, globeImg, globeU32;
+  let windBlackMesh, windHaloMesh, leaderLines, leaderPositions, leaderGeom;
+  let probeMarker, autoSpin = false;
+  const spritePool = [];
+  const MAX_IMPACT = 12;
+  let TW = 1024, TH = 512;
+  let landRed, coastRed;
+  const baseR = new Uint8Array(TW * TH), baseG = new Uint8Array(TW * TH), baseB = new Uint8Array(TW * TH);
+  const lutRGB = {};
+
+  // 纹理像素与 1° 网格的预计算映射（经向只依赖 x，纬向只依赖 y，更新极快）
+  let gx0 = new Int32Array(TW), wx0 = new Float32Array(TW);
+  let gy0 = new Int32Array(TH), wy0 = new Float32Array(TH);
+  let lastCenterLonForLookup = null;
+
+  const cam = { lon: -152, lat: 8, tLon: -152, tLat: 8, dist: 3.25, tDist: 3.25, dragging: false, moved: false, lastX: 0, lastY: 0, downX: 0, downY: 0 };
+
+  function lonLatToVec3(lon, lat, r, out) {
+    const phi = (lon + 180) * DEG;
+    const theta = (90 - lat) * DEG;
+    const v = out || new THREE.Vector3();
+    v.set(-r * Math.cos(phi) * Math.sin(theta), r * Math.cos(theta), r * Math.sin(phi) * Math.sin(theta));
+    return v;
+  }
+
+  function prepareLutChannels() {
+    for (const k of Object.keys(COLOR_LUTS)) {
+      const lut = COLOR_LUTS[k];
+      const R = new Uint8Array(lut.N), G = new Uint8Array(lut.N), B = new Uint8Array(lut.N);
+      for (let i = 0; i < lut.N; i++) {
+        const packed = lut.rgb[i];
+        R[i] = packed & 255; G[i] = (packed >> 8) & 255; B[i] = (packed >> 16) & 255;
+      }
+      lutRGB[k] = { R, G, B, N: lut.N, minVal: lut.minVal, scale: lut.scale };
+    }
+  }
+
+  // 在柱面展开纹理上绘制跨 ±180° 日界线的多边形：先按相邻点最小经度差展开，再平移绘制 -360/0/+360 三份，消除横向拉线
+  function tracePolygonOnWrappedCanvas(ctx, rings) {
+    for (const ring of rings) {
+      if (!ring || ring.length < 3) continue;
+      const u = new Array(ring.length);
+      u[0] = [ring[0][0], ring[0][1]];
+      for (let i = 1; i < ring.length; i++) {
+        let dx = ring[i][0] - ring[i - 1][0];
+        while (dx > 180) dx -= 360;
+        while (dx < -180) dx += 360;
+        u[i] = [u[i - 1][0] + dx, ring[i][1]];
+      }
+      ctx.moveTo(u[0][0], u[0][1]);
+      for (let i = 1; i < u.length; i++) ctx.lineTo(u[i][0], u[i][1]);
+      ctx.closePath();
+    }
+  }
+
+  function drawAllPolygons(ctx, baseGJ, mode) {
+    const W = TW, H = TH;
+    for (const offset of [-360, 0, 360]) {
+      ctx.setTransform(W / 360, 0, 0, -H / 180, W * 0.5 + offset * (W / 360), H * 0.5);
+      for (const f of baseGJ.features) {
+        if (f.properties && f.properties.name === 'Antarctica') continue;
+        const g = f.geometry;
+        if (!g || !g.coordinates) continue;
+        const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+        for (const poly of polys) {
+          if (!poly || !poly[0]) continue;
+          ctx.beginPath();
+          tracePolygonOnWrappedCanvas(ctx, poly);
+          if (mode === 'fill') ctx.fill('evenodd');
+        }
+      }
+      if (mode === 'stroke') {
+        ctx.beginPath();
+        for (const f of baseGJ.features) {
+          if (f.properties && f.properties.name === 'Antarctica') continue;
+          const g = f.geometry;
+          if (!g || !g.coordinates) continue;
+          const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+          for (const poly of polys) tracePolygonOnWrappedCanvas(ctx, poly);
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  function buildBaseEarthCanvases(baseGJ) {
+    const lc = document.createElement('canvas');
+    lc.width = TW; lc.height = TH;
+    const lctx = lc.getContext('2d', { willReadFrequently: true });
+    lctx.fillStyle = '#000'; lctx.fillRect(0, 0, TW, TH);
+    lctx.fillStyle = '#fff';
+    drawAllPolygons(lctx, baseGJ, 'fill');
+    // 南极极冠（官方 world.js 截断于 55.8°S，用平滑极冠补齐南极视觉）
+    lctx.fillStyle = '#fff';
+    lctx.beginPath();
+    lctx.ellipse(TW * 0.5, TH * 0.99, TW * 0.54, TH * 0.105, 0, 0, Math.PI * 2);
+    lctx.fill();
+
+    const md = lctx.getImageData(0, 0, TW, TH).data;
+    landRed = new Uint8Array(TW * TH);
+    for (let i = 0; i < TW * TH; i++) landRed[i] = md[i * 4];
+
+    const cc = document.createElement('canvas');
+    cc.width = TW; cc.height = TH;
+    const cctx = cc.getContext('2d', { willReadFrequently: true });
+    cctx.fillStyle = '#000'; cctx.fillRect(0, 0, TW, TH);
+    cctx.strokeStyle = '#fff'; cctx.lineWidth = 0.38; cctx.lineJoin = 'round';
+    drawAllPolygons(cctx, baseGJ, 'stroke');
+    const cd = cctx.getImageData(0, 0, TW, TH).data;
+    coastRed = new Uint8Array(TW * TH);
+    for (let i = 0; i < TW * TH; i++) coastRed[i] = cd[i * 4];
+
+    for (let y = 0; y < TH; y++) {
+      const lat = 90 - (y + 0.5) * 180 / TH;
+      const polar = Math.min(1, Math.abs(lat) / 85);
+      for (let x = 0; x < TW; x++) {
+        const i = y * TW + x;
+        const lw = landRed[i] / 255;
+        const oceanR = 42 - 8 * polar, oceanG = 106 - 28 * polar, oceanB = 166 - 26 * polar;
+        const landR = 224, landG = 230, landB = 236;
+        baseR[i] = Math.round(oceanR * (1 - lw) + landR * lw);
+        baseG[i] = Math.round(oceanG * (1 - lw) + landG * lw);
+        baseB[i] = Math.round(oceanB * (1 - lw) + landB * lw);
+      }
+    }
+    return { landCanvas: lc };
+  }
+
+  function updateGlobeLookup(centerLon) {
+    if (lastCenterLonForLookup === centerLon) return;
+    lastCenterLonForLookup = centerLon;
+    const NX = AppState.gridNX, NY = AppState.gridNY;
+    for (let x = 0; x < TW; x++) {
+      const lon = -180 + (x + 0.5) * 360 / TW;
+      const mapLon = toMapLon(lon, centerLon);
+      const fx = Math.min(NX - 1.000001, Math.max(0, (mapLon - AppState.minMapLon) / 360 * (NX - 1)));
+      gx0[x] = Math.floor(fx); wx0[x] = fx - gx0[x];
+    }
+    for (let y = 0; y < TH; y++) {
+      const lat = 90 - (y + 0.5) * 180 / TH;
+      const fy = Math.min(NY - 1.000001, Math.max(0, (MAP_LAT_MAX - lat) / MAP_LAT_SPAN * (NY - 1)));
+      gy0[y] = Math.floor(fy); wy0[y] = fy - gy0[y];
+    }
+  }
+
+  function updateGlobeTexture(layers) {
+    updateGlobeLookup(AppState.centerLon);
+    const sG = AppState.sstaGrid, pG = AppState.precipGrid, lG = AppState.slpGrid;
+    const NX = AppState.gridNX;
+    const sL = lutRGB.ssta, pL = lutRGB.precip, lL = lutRGB.slp;
+    const out = globeU32;
+    const cSsta = layers.ssta ? 1 : 0, cP = layers.precip ? 1 : 0, cL = layers.slp ? 1 : 0;
+
+    for (let y = 0; y < TH; y++) {
+      const r0 = gy0[y] * NX, r1 = r0 + NX;
+      const wy = wy0[y], wy1 = 1 - wy;
+      const rowPix = y * TW;
+      for (let x = 0; x < TW; x++) {
+        const i = rowPix + x;
+        const x0 = gx0[x], wx = wx0[x], wx1 = 1 - wx;
+        const w00 = wx1 * wy1, w10 = wx * wy1, w01 = wx1 * wy, w11 = wx * wy;
+        const i00 = r0 + x0, i10 = i00 + 1, i01 = r1 + x0, i11 = i01 + 1;
+        let r = baseR[i], g = baseG[i], b = baseB[i];
+
+        const lw = landRed[i] / 255, ow = 1 - lw; // 陆地权重与海洋权重
+        if (cSsta) {
+          const vs = sG[i00] * w00 + sG[i10] * w10 + sG[i01] * w01 + sG[i11] * w11;
+          const w = ow * 0.93 * Math.min(1, Math.abs(vs) / 0.24);
+          if (w > 0.002) {
+            let idx = Math.round((vs - sL.minVal) * sL.scale);
+            if (idx < 0) idx = 0; else if (idx >= sL.N) idx = sL.N - 1;
+            r += (sL.R[idx] - r) * w; g += (sL.G[idx] - g) * w; b += (sL.B[idx] - b) * w;
+          }
+        }
+        if (cP) {
+          const vp = pG[i00] * w00 + pG[i10] * w10 + pG[i01] * w01 + pG[i11] * w11;
+          const pScale = cSsta ? (0.13 * ow + 0.85 * lw) : 0.82;
+          const w = pScale * Math.min(1, Math.abs(vp) / 8.0);
+          if (w > 0.002) {
+            let idx = Math.round((vp - pL.minVal) * pL.scale);
+            if (idx < 0) idx = 0; else if (idx >= pL.N) idx = pL.N - 1;
+            r += (pL.R[idx] - r) * w; g += (pL.G[idx] - g) * w; b += (pL.B[idx] - b) * w;
+          }
+        }
+        if (cL) {
+          const vl = lG[i00] * w00 + lG[i10] * w10 + lG[i01] * w01 + lG[i11] * w11;
+          const lScale = cSsta ? (0.08 * ow + 0.44 * lw) : 0.44;
+          const w = lScale * Math.min(1, Math.abs(vl) / 0.4);
+          if (w > 0.002) {
+            let idx = Math.round((vl - lL.minVal) * lL.scale);
+            if (idx < 0) idx = 0; else if (idx >= lL.N) idx = lL.N - 1;
+            r += (lL.R[idx] - r) * w; g += (lL.G[idx] - g) * w; b += (lL.B[idx] - b) * w;
+          }
+        }
+        const coast = coastRed[i] / 255;
+        if (coast > 0) {
+          const k = 1 - 0.56 * coast;
+          r *= k; g *= k; b *= k;
+        }
+        out[i] = (255 << 24 | (Math.min(255, b | 0) << 16) | (Math.min(255, g | 0) << 8) | Math.min(255, r | 0)) >>> 0;
+      }
+    }
+    globeCtx.putImageData(globeImg, 0, 0);
+    globeTex.needsUpdate = true;
+  }
+
+  // 初始化 Three.js 场景
+  function initThree(baseGJ) {
+    prepareLutChannels();
+    const wrap = document.getElementById('globeBody');
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x000000, 0);
+    wrap.appendChild(renderer.domElement);
+
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+
+    // 灯光：环境光保证异常色标不失真，相机随动平行光提供柔和球面立体感
+    scene.add(new THREE.AmbientLight(0xffffff, 0.86));
+    const dir = new THREE.DirectionalLight(0xffffff, 0.46);
+    dir.position.set(2.5, 3, 4);
+    camera.add(dir);
+    scene.add(camera);
+
+    // 星空背景（程序化点云）
+    const starPos = [];
+    for (let i = 0; i < 900; i++) {
+      const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2;
+      const s = Math.sqrt(1 - u * u), R = 28 + Math.random() * 20;
+      starPos.push(R * s * Math.cos(a), R * u, R * s * Math.sin(a));
+    }
+    const starGeom = new THREE.BufferGeometry();
+    starGeom.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+    const stars = new THREE.Points(starGeom, new THREE.PointsMaterial({ color: 0xbfdbfe, size: 0.075, transparent: true, opacity: 0.7 }));
+    scene.add(stars);
+
+    // 程序化地球纹理与轻微陆地起伏凹凸贴图
+    const { landCanvas } = buildBaseEarthCanvases(baseGJ);
+    const texCanvas = document.createElement('canvas');
+    texCanvas.width = TW; texCanvas.height = TH;
+    globeCtx = texCanvas.getContext('2d');
+    globeImg = globeCtx.createImageData(TW, TH);
+    globeU32 = new Uint32Array(globeImg.data.buffer);
+    globeTex = new THREE.CanvasTexture(texCanvas);
+    globeTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const bumpTex = new THREE.CanvasTexture(landCanvas);
+
+    earthMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 112, 72),
+      new THREE.MeshStandardMaterial({ map: globeTex, bumpMap: bumpTex, bumpScale: 0.005, roughness: 0.88, metalness: 0.03 })
+    );
+    scene.add(earthMesh);
+
+    // 大气散射光晕（背面渲染加色混合）
+    const atmMat = new THREE.ShaderMaterial({
+      uniforms: { glowColor: { value: new THREE.Color(0x63b3ff) } },
+      vertexShader: 'varying vec3 vNormal; void main(){ vNormal = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec3 glowColor; varying vec3 vNormal; void main(){ float k = pow(max(0.0, 0.72 - dot(vNormal, vec3(0.0, 0.0, 1.0))), 3.6); gl_FragColor = vec4(glowColor, 1.0) * k; }',
+      side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false
+    });
+    const atm = new THREE.Mesh(new THREE.SphereGeometry(1.065, 64, 48), atmMat);
+    scene.add(atm);
+
+    // 经纬网（30° 间隔，细线）
+    const gratPts = [];
+    for (let lon = -180; lon < 180; lon += 30) {
+      for (let lat = -75; lat < 75; lat += 3) {
+        const a = lonLatToVec3(lon, lat, 1.0025), b = lonLatToVec3(lon, lat + 3, 1.0025);
+        gratPts.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      }
+    }
+    for (let lat = -60; lat <= 60; lat += 30) {
+      for (let lon = -180; lon < 180; lon += 3) {
+        const a = lonLatToVec3(lon, lat, 1.0025), b = lonLatToVec3(lon + 3, lat, 1.0025);
+        gratPts.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      }
+    }
+    const gratGeom = new THREE.BufferGeometry();
+    gratGeom.setAttribute('position', new THREE.Float32BufferAttribute(gratPts, 3));
+    scene.add(new THREE.LineSegments(gratGeom, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.17 })));
+
+    // Niño 3.4 区框线（球面闭合多边形）
+    const boxPts = [];
+    for (let lon = -170; lon < -120; lon += 2.5) boxPts.push(lonLatToVec3(lon, 5, 1.007));
+    for (let lat = 5; lat > -5; lat -= 1.5) boxPts.push(lonLatToVec3(-120, lat, 1.007));
+    for (let lon = -120; lon > -170; lon -= 2.5) boxPts.push(lonLatToVec3(lon, -5, 1.007));
+    for (let lat = -5; lat <= 5; lat += 1.5) boxPts.push(lonLatToVec3(-170, lat, 1.007));
+    boxPts.push(boxPts[0].clone());
+    const boxGeom = new THREE.BufferGeometry().setFromPoints(boxPts);
+    scene.add(new THREE.Line(boxGeom, new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.95 })));
+    const cornerGeom = new THREE.SphereGeometry(0.009, 8, 6);
+    for (const [clon, clat] of [[-170, 5], [-120, 5], [-120, -5], [-170, -5]]) {
+      const cm = new THREE.Mesh(cornerGeom, new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+      cm.position.copy(lonLatToVec3(clon, clat, 1.009));
+      scene.add(cm);
+    }
+
+    // 塔希提、达尔文测站标记球
+    const stGeom = new THREE.SphereGeometry(0.0125, 14, 10);
+    const stT = new THREE.Mesh(stGeom, new THREE.MeshBasicMaterial({ color: 0x7c3aed }));
+    stT.position.copy(lonLatToVec3(CLIMATE_STATIONS.tahiti.lon, CLIMATE_STATIONS.tahiti.lat, 1.01));
+    scene.add(stT);
+    const stD = new THREE.Mesh(stGeom, new THREE.MeshBasicMaterial({ color: 0xea580c }));
+    stD.position.copy(lonLatToVec3(CLIMATE_STATIONS.darwin.lon, CLIMATE_STATIONS.darwin.lat, 1.01));
+    scene.add(stD);
+
+    // 实例化黑色风矢（ShapeGeometry 一次绘制，内层黑色 + 外层白色衬底保证醒目）
+    const sh = new THREE.Shape();
+    sh.moveTo(-0.5, -0.048); sh.lineTo(0.22, -0.048); sh.lineTo(0.22, -0.145);
+    sh.lineTo(0.5, 0); sh.lineTo(0.22, 0.145); sh.lineTo(0.22, 0.048); sh.lineTo(-0.5, 0.048);
+    sh.closePath();
+    const arrowGeom = new THREE.ShapeGeometry(sh);
+    const MAX_W = 1000;
+    windHaloMesh = new THREE.InstancedMesh(arrowGeom, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.82 }), MAX_W);
+    windBlackMesh = new THREE.InstancedMesh(arrowGeom, new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }), MAX_W);
+    windHaloMesh.frustumCulled = false; windBlackMesh.frustumCulled = false;
+    windHaloMesh.count = 0; windBlackMesh.count = 0;
+    scene.add(windHaloMesh); scene.add(windBlackMesh);
+
+    // 影响标签精灵池（中文文字 CanvasTexture）与引线
+    for (let i = 0; i < MAX_IMPACT; i++) {
+      const c = document.createElement('canvas');
+      c.width = 360; c.height = 116;
+      const ctx = c.getContext('2d');
+      const tex = new THREE.CanvasTexture(c);
+      tex.minFilter = THREE.LinearFilter;
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true });
+      mat.depthTest = false;
+      const sprite = new THREE.Sprite(mat);
+      sprite.renderOrder = 20;
+      sprite.scale.set(0.46, 0.46 * 116 / 360, 1);
+      sprite.visible = false;
+      scene.add(sprite);
+      spritePool.push({ sprite, canvas: c, ctx, tex, dir: new THREE.Vector3(), item: null });
+    }
+    leaderPositions = new Float32Array(MAX_IMPACT * 2 * 3);
+    leaderGeom = new THREE.BufferGeometry();
+    leaderGeom.setAttribute('position', new THREE.BufferAttribute(leaderPositions, 3));
+    leaderLines = new THREE.LineSegments(leaderGeom, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78 }));
+    leaderLines.frustumCulled = false;
+    leaderLines.renderOrder = 10;
+    scene.add(leaderLines);
+
+    // 探针 3D 标记（青色定位环 + 光点球）
+    probeMarker = new THREE.Group();
+    const pmCore = new THREE.Mesh(new THREE.SphereGeometry(0.013, 14, 10), new THREE.MeshBasicMaterial({ color: 0x06b6d4 }));
+    const ringG = new THREE.RingGeometry(0.02, 0.028, 28);
+    const ringM = new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide });
+    probeMarker.add(pmCore); probeMarker.add(new THREE.Mesh(ringG, ringM));
+    probeMarker.visible = false;
+    scene.add(probeMarker);
+
+    bindOrbitControls();
+    const ro = new ResizeObserver(() => resize());
+    ro.observe(wrap);
+    resize();
+
+    ready = true;
+
+    // 动画循环（仅视图可见时渲染 GPU，省资源）
+    function loop() {
+      requestAnimationFrame(loop);
+      if (document.hidden || AppState.viewMode === '2d') return;
+      const card = document.getElementById('globeCard');
+      if (card.classList.contains('collapsed') || card.offsetParent === null) return;
+      if (autoSpin && !cam.dragging) cam.tLon -= 0.05;
+      cam.lon += (cam.tLon - cam.lon) * 0.14;
+      cam.lat += (cam.tLat - cam.lat) * 0.14;
+      cam.dist += (cam.tDist - cam.dist) * 0.14;
+      camera.position.copy(lonLatToVec3(cam.lon, cam.lat, cam.dist));
+      camera.up.set(0, 1, 0);
+      camera.lookAt(0, 0, 0);
+
+      // 只显示朝向相机的半球上的文字标签，避免背面标签穿透遮挡
+      const camDir = camera.position.clone().normalize();
+      let segCount = 0;
+      const impactOn = AppState.layers.impact;
+      for (const slot of spritePool) {
+        if (!slot.item || !impactOn) { slot.sprite.visible = false; continue; }
+        const vis = slot.dir.dot(camDir) > 0.24;
+        slot.sprite.visible = vis;
+        if (vis && segCount < MAX_IMPACT) {
+          const base = lonLatToVec3(slot.item.lon, slot.item.lat, 1.012);
+          const top = lonLatToVec3(slot.item.lon, slot.item.lat, 1.115);
+          const o = segCount * 6;
+          leaderPositions[o] = base.x; leaderPositions[o + 1] = base.y; leaderPositions[o + 2] = base.z;
+          leaderPositions[o + 3] = top.x; leaderPositions[o + 4] = top.y; leaderPositions[o + 5] = top.z;
+          segCount++;
+        }
+      }
+      leaderGeom.setDrawRange(0, segCount * 2);
+      leaderGeom.attributes.position.needsUpdate = true;
+      leaderLines.visible = impactOn && segCount > 0;
+
+      renderer.render(scene, camera);
+      const lbl = document.getElementById('globeCamLabel');
+      if (lbl) lbl.textContent = formatLonDir(wrapLon180(cam.lon)) + ' ' + formatLatDir(cam.lat);
+    }
+    loop();
+  }
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+  }
+
+  function updateSprites(items) {
+    for (let i = 0; i < MAX_IMPACT; i++) {
+      const slot = spritePool[i];
+      const item = items[i] || null;
+      slot.item = item;
+      if (!item) { slot.sprite.visible = false; continue; }
+      slot.sprite.visible = AppState.layers.impact;
+      const pos = lonLatToVec3(item.lon, item.lat, 1.155);
+      slot.sprite.position.copy(pos);
+      slot.dir.copy(pos).normalize();
+
+      // 绘制精灵文字卡片（保持浅色半透明科研标签风格）
+      const ctx = slot.ctx, W = slot.canvas.width, H = slot.canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      const c = IMPACT_COLORS[item.kind];
+      drawRoundedRect(ctx, 4, 4, W - 8, H - 8, 14);
+      ctx.fillStyle = item.neutral ? 'rgba(248,250,252,0.92)' : 'rgba(255,255,255,0.93)';
+      ctx.fill();
+      ctx.lineWidth = item.level === 'strong' ? 5 : 3;
+      ctx.strokeStyle = c.border;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = c.fg;
+      const fSize = item.line1.length > 15 ? 22 : 25;
+      ctx.font = '700 ' + fSize + 'px "Microsoft YaHei", "PingFang SC", sans-serif';
+      ctx.fillText(item.line1, W / 2, 41, W - 22);
+      ctx.fillStyle = '#475569';
+      ctx.font = '600 21px "Microsoft YaHei", "PingFang SC", sans-serif';
+      ctx.fillText(item.line2, W / 2, 82, W - 22);
+      slot.tex.needsUpdate = true;
+    }
+  }
+
+  function updateWind3D() {
+    const maxN = windBlackMesh.instanceMatrix.count || 1000;
+    let n = 0;
+    const mB = new THREE.Matrix4(), mH = new THREE.Matrix4();
+    const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), T = new THREE.Vector3();
+    for (const w of AppState.windPoints) {
+      if (!AppState.layers.wind) break;
+      const speed = Math.sqrt(w.u * w.u + w.v * w.v);
+      if (speed < 0.14 || n >= 1000) continue;
+      const phi = (w.lon + 180) * DEG, theta = (90 - w.lat) * DEG;
+      const E = new THREE.Vector3(Math.sin(phi), 0, Math.cos(phi));
+      const N = new THREE.Vector3(Math.cos(phi) * Math.cos(theta), Math.sin(theta), -Math.sin(phi) * Math.cos(theta));
+      T.copy(E).multiplyScalar(w.u).add(N.multiplyScalar(w.v)).normalize();
+      Z.copy(lonLatToVec3(w.lon, w.lat, 1, Z)).normalize(); // 球面外法向
+      Y.crossVectors(Z, T).normalize();
+      // 箭头长度与风速距平成线性比例（单位球弧长尺度）
+      const L = speed * 0.021;
+      const posB = Z.clone().multiplyScalar(1.026);
+      X.copy(T).multiplyScalar(L);
+      Y.multiplyScalar(L);
+      Z.multiplyScalar(L);
+      mB.makeBasis(X, Y, Z);
+      mB.setPosition(posB);
+      windBlackMesh.setMatrixAt(n, mB);
+
+      const posH = posB.clone().multiplyScalar(1.020 / 1.026);
+      mH.makeBasis(X.clone().multiplyScalar(1.14), Y.clone().multiplyScalar(2.4), Z.clone());
+      mH.setPosition(posH);
+      windHaloMesh.setMatrixAt(n, mH);
+      n++;
+    }
+    windBlackMesh.count = n; windHaloMesh.count = n;
+    windBlackMesh.instanceMatrix.needsUpdate = true;
+    windHaloMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  function updateProbeMesh(lon, lat) {
+    if (!probeMarker) return;
+    if (lon === null || lon === undefined || lat === null || lat === undefined) {
+      probeMarker.visible = false;
+      return;
+    }
+    probeMarker.visible = true;
+    const n = lonLatToVec3(lon, lat, 1, new THREE.Vector3()).normalize();
+    probeMarker.position.copy(n.clone().multiplyScalar(1.016));
+    probeMarker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+  }
+
+  function bindOrbitControls() {
+    const el = renderer.domElement;
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    el.addEventListener('pointerdown', (e) => {
+      cam.dragging = true; cam.moved = false;
+      cam.lastX = cam.downX = e.clientX; cam.lastY = cam.downY = e.clientY;
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!cam.dragging) return;
+      const dx = e.clientX - cam.lastX, dy = e.clientY - cam.lastY;
+      cam.lastX = e.clientX; cam.lastY = e.clientY;
+      if (Math.hypot(e.clientX - cam.downX, e.clientY - cam.downY) > 5) cam.moved = true;
+      const k = 0.28 * (cam.tDist / 3.05);
+      cam.tLon -= dx * k;
+      cam.tLat = Math.max(-78, Math.min(78, cam.tLat + dy * k));
+    });
+    el.addEventListener('pointerup', (e) => {
+      const wasMoved = cam.moved;
+      cam.dragging = false;
+      try { el.releasePointerCapture(e.pointerId); } catch (err) {}
+      if (wasMoved) return;
+      // 单击拾取球面经纬度并同步为全局探针
+      const rect = el.getBoundingClientRect();
+      ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObject(earthMesh);
+      if (hits && hits.length) {
+        const p = hits[0].point.clone().normalize();
+        const lat = Math.asin(Math.max(-1, Math.min(1, p.y))) / DEG;
+        const phi = Math.atan2(p.z, -p.x);
+        const lon = wrapLon180(phi / DEG - 180);
+        if (window.AppProbeBridge) window.AppProbeBridge(lon, lat, true);
+      }
+    });
+    el.addEventListener('pointercancel', () => { cam.dragging = false; });
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      cam.tDist = Math.max(1.85, Math.min(5.4, cam.tDist + e.deltaY * 0.0028));
+    }, { passive: false });
+  }
+
+  function resize() {
+    if (!renderer) return;
+    const wrap = document.getElementById('globeBody');
+    const w = wrap.clientWidth, h = wrap.clientHeight;
+    if (w < 10 || h < 10) return;
+    renderer.setSize(w, h, false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+
+  const api3D = {
+    init(baseGJ) {
+      try {
+        initThree(baseGJ);
+        return true;
+      } catch (err) {
+        console.error('3D 地球初始化失败：', err);
+        ready = false;
+        document.getElementById('globeFallback').style.display = 'flex';
+        return false;
+      }
+    },
+    isReady() { return ready; },
+    resize,
+    resetView() {
+      cam.tLon = -152; cam.tLat = 8; cam.tDist = 3.25;
+    },
+    toggleSpin() { autoSpin = !autoSpin; return autoSpin; },
+    update(oni, season, layers, impactLabels, probe) {
+      if (!ready) return;
+      updateGlobeTexture(layers);
+      updateWind3D();
+      updateSprites(impactLabels || []);
+      if (probe) updateProbeMesh(probe.lon, probe.lat);
+      else updateProbeMesh(null, null);
+    },
+    updateLayers() {
+      // 下次统一 update 时重绘纹理与风矢
+      updateGlobeTexture(AppState.layers);
+      updateWind3D();
+    },
+    setProbe(lon, lat, moveCamera) {
+      if (!ready) return;
+      updateProbeMesh(lon, lat);
+      if (moveCamera !== false) {
+        const d = wrapLon180(lon - cam.lon);
+        cam.tLon = cam.lon + d;
+        cam.tLat = Math.max(-72, Math.min(72, lat));
+        cam.tDist = Math.min(cam.tDist, 2.75);
+      }
+    },
+    clearProbe() { updateProbeMesh(null, null); }
+  };
+  window.Globe3D = api3D;
+})();
+
+
+/* ===================== CDN 多镜像加载、启动引导与自检 ===================== */
+const CDN_SOURCES = {
+  echarts5: [
+    'https://fastly.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js',
+    'https://unpkg.com/echarts@5.5.1/dist/echarts.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.1/echarts.min.js',
+    'https://registry.npmmirror.com/echarts/5.5.1/files/dist/echarts.min.js',
+    'https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js'
+  ],
+  worldJs: [
+    'https://fastly.jsdelivr.net/npm/echarts@4.9.0/map/js/world.js',
+    'https://unpkg.com/echarts@4.9.0/map/js/world.js',
+    'https://registry.npmmirror.com/echarts/4.9.0/files/map/js/world.js',
+    'https://cdn.jsdelivr.net/npm/echarts@4.9.0/map/js/world.js'
+  ],
+  worldJson: [
+    'https://fastly.jsdelivr.net/npm/echarts@4.9.0/map/json/world.json',
+    'https://unpkg.com/echarts@4.9.0/map/json/world.json',
+    'https://registry.npmmirror.com/echarts/4.9.0/files/map/json/world.json',
+    'https://cdn.jsdelivr.net/npm/echarts@4.9.0/map/json/world.json'
+  ],
+  three: [
+    'https://fastly.jsdelivr.net/npm/three@0.128.0/build/three.min.js',
+    'https://unpkg.com/three@0.128.0/build/three.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
+    'https://registry.npmmirror.com/three/0.128.0/files/build/three.min.js',
+    'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js'
+  ]
+};
+const LOADED_FROM = { echarts: null, world: null, three: null };
+
+function setBootStatus(text) {
+  const el = document.getElementById('bootStatus');
+  if (el) el.textContent = text;
+}
+function loadScriptTag(url, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = url;
+    s.async = true;
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      s.onload = s.onerror = null;
+      if (s.parentNode) s.parentNode.removeChild(s);
+      reject(new Error('加载超时: ' + url));
+    }, timeoutMs || 12000);
+    s.onload = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(url);
+    };
+    s.onerror = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (s.parentNode) s.parentNode.removeChild(s);
+      reject(new Error('加载失败: ' + url));
+    };
+    document.head.appendChild(s);
+  });
+}
+async function loadFirstFromMirrors(urls, checkFn, label, timeoutMs) {
+  for (let i = 0; i < urls.length; i++) {
+    if (checkFn()) return urls[i];
+    setBootStatus('正在加载 ' + label + '（CDN 镜像 ' + (i + 1) + '/' + urls.length + '）…');
+    try {
+      const u = await loadScriptTag(urls[i], timeoutMs || 12000);
+      if (checkFn()) return u;
+    } catch (e) {
+      console.warn('[CDN 回退]', label, urls[i], e.message);
+    }
+  }
+  if (checkFn()) return 'already-loaded';
+  throw new Error(label + ' 所有 CDN 镜像均加载失败');
+}
+
+async function loadWorldMapData() {
+  try {
+    const u = await loadFirstFromMirrors(
+      CDN_SOURCES.worldJs,
+      () => typeof echarts !== 'undefined' && !!(echarts.getMap && echarts.getMap('world')),
+      'ECharts 官方 world.js 世界地图',
+      12000
+    );
+    LOADED_FROM.world = u;
+    return;
+  } catch (e) {
+    console.warn('world.js 脚本加载失败，尝试获取官方 world.json GeoJSON 备用源：', e);
+  }
+  for (let i = 0; i < CDN_SOURCES.worldJson.length; i++) {
+    const u = CDN_SOURCES.worldJson[i];
+    setBootStatus('正在加载世界地图备用 GeoJSON 镜像 ' + (i + 1) + '/' + CDN_SOURCES.worldJson.length + '…');
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      const resp = await fetch(u, { signal: ctrl.signal, mode: 'cors' });
+      clearTimeout(timer);
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const json = await resp.json();
+      echarts.registerMap('world', json);
+      if (echarts.getMap('world')) { LOADED_FROM.world = u; return; }
+    } catch (err) {
+      console.warn('[地图 JSON 回退]', u, err.message);
+    }
+  }
+  throw new Error('无法从所有 CDN 获取世界地图数据');
+}
+
+// 科学正确性自检（可在浏览器控制台调用 window.__ENSO_DEBUG__.runSelfTest() 随时验证）
+function runScientificSelfTest() {
+  const results = {};
+  let passCount = 0, failCount = 0;
+  function assert(name, cond, detail) {
+    results[name] = { pass: !!cond, detail: detail || '' };
+    if (cond) passCount++; else failCount++;
+  }
+  for (const season of ['winter', 'summer']) {
+    for (const oni of [-2.0, -1.8, -1.5, -1.0, -0.5, 0, 0.5, 1.0, 1.5, 1.8, 2.0]) {
+      // 1. Niño 3.4 区严格 1:1
+      let maxErr = 0;
+      for (let lon = -170; lon <= -120; lon += 2) {
+        for (let lat = -5; lat <= 5; lat += 1) {
+          maxErr = Math.max(maxErr, Math.abs(sstaField(lon, lat, oni, season) - oni));
+        }
+      }
+      if (maxErr < 1e-12) passCount++; else { failCount++; results['nino34_' + season + '_' + oni] = { pass: false, detail: maxErr }; }
+
+      if (oni >= 1.0) {
+        assert('El_Signs_' + season + '_' + oni,
+          soiValue(oni, season) < 0 &&
+          equatorialTradeAnomaly(oni, season) > 0 &&
+          slpField(CLIMATE_STATIONS.tahiti.lon, CLIMATE_STATIONS.tahiti.lat, oni, season) < 0 &&
+          slpField(CLIMATE_STATIONS.darwin.lon, CLIMATE_STATIONS.darwin.lat, oni, season) > 0 &&
+          precipField(-145, 0, oni, season) > 0 &&
+          precipField(-97, 30.5, oni, season) > 0 &&
+          precipField(-80.5, -8, oni, season) > 0 &&
+          precipField(-56, -29, oni, season) > 0 &&
+          precipField(115, -3, oni, season) < 0 &&
+          precipField(104, 14, oni, season) < 0 &&
+          precipField(133, -15, oni, season) < 0 &&
+          precipField(26, -22, oni, season) < 0);
+      }
+      if (oni <= -1.0) {
+        assert('La_Signs_' + season + '_' + oni,
+          soiValue(oni, season) > 0 &&
+          equatorialTradeAnomaly(oni, season) < 0 &&
+          slpField(CLIMATE_STATIONS.tahiti.lon, CLIMATE_STATIONS.tahiti.lat, oni, season) > 0 &&
+          slpField(CLIMATE_STATIONS.darwin.lon, CLIMATE_STATIONS.darwin.lat, oni, season) < 0 &&
+          precipField(-145, 0, oni, season) < 0 &&
+          precipField(-97, 30.5, oni, season) < 0 &&
+          precipField(150, 7, oni, season) > 0 &&
+          precipField(115, -3, oni, season) > 0 &&
+          precipField(133, -15, oni, season) > 0 &&
+          precipField(-63, 4, oni, season) > 0);
+      }
+    }
+  }
+  assert('EastAsia_Winter_Moist_And_Southerly',
+    precipField(121.47, 31.23, 1.5, 'winter') > 15 &&
+    windField(121.47, 31.23, 1.5, 'winter').v > 0 &&
+    precipField(121.47, 31.23, -1.5, 'winter') < -15 &&
+    precipField(123, 11.5, 1.5, 'winter') < 0);
+  assert('Precip_Linear_With_ONI',
+    Math.abs(precipField(-80.5, -8, 1.44, 'winter') - 2 * precipField(-80.5, -8, 0.72, 'winter')) < 1e-9);
+  assert('Precip_Physical_Lower_Bound',
+    (function () {
+      for (const s of ['winter', 'summer']) {
+        for (let lon = -180; lon <= 180; lon += 4) {
+          for (let lat = -60; lat <= 85; lat += 4) {
+            if (precipField(lon, lat, -2.0, s) < -100 || precipField(lon, lat, 2.0, s) < -100) return false;
+          }
+        }
+      }
+      return true;
+    })());
+
+  // 等距圆柱投影像素经纬度等比例检验
+  let projRatio = null;
+  if (chart) {
+    const pA = chart.convertToPixel({ geoIndex: 0 }, [AppState.minMapLon + 30, -20]);
+    const pB = chart.convertToPixel({ geoIndex: 0 }, [AppState.minMapLon + 50, -20]);
+    const pC = chart.convertToPixel({ geoIndex: 0 }, [AppState.minMapLon + 30, 0]);
+    const dx = Math.hypot(pB[0] - pA[0], pB[1] - pA[1]) / 20;
+    const dy = Math.hypot(pC[0] - pA[0], pC[1] - pA[1]) / 20;
+    projRatio = dy / dx;
+    assert('Equirectangular_1to1_Aspect', Math.abs(projRatio - 1) < 1e-3, '纬度/经度像素比 = ' + projRatio.toFixed(6));
+  }
+
+  // 地图接缝无拉线检验（多边形任意相邻顶点经度跳变 < 20°）
+  let maxEdge = 0;
+  if (AppState.shiftedGJ) {
+    for (const f of AppState.shiftedGJ.features) {
+      const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+      for (const poly of polys) for (const r of poly) {
+        for (let i = 1; i < r.length; i++) maxEdge = Math.max(maxEdge, Math.abs(r[i][0] - r[i - 1][0]));
+      }
+    }
+  }
+  assert('No_Seam_Streaks', maxEdge < 20, '最大相邻顶点经度差 = ' + maxEdge.toFixed(3) + '°');
+
+  return { allPass: failCount === 0, passCount, failCount, projectionDegreeRatio: projRatio, maxSeamEdgeDeg: maxEdge, details: results };
+}
+
+window.AppProbeBridge = function (lon, lat) { setProbe(lon, lat, true); };
+
+function exposeDebugAPI() {
+  window.__ENSO_DEBUG__ = {
+    runSelfTest: runScientificSelfTest,
+    getState() {
+      return {
+        oni: AppState.oni,
+        season: AppState.season,
+        stateLabel: classifyONI(AppState.oni).label,
+        layers: Object.assign({}, AppState.layers),
+        centerLon: AppState.centerLon,
+        viewMode: AppState.viewMode,
+        soi: soiValue(AppState.oni, AppState.season),
+        tradeU: equatorialTradeAnomaly(AppState.oni, AppState.season),
+        nino34SST: nino34SST(AppState.oni, AppState.season),
+        warmPool: AppState.warmPoolInfo,
+        probe: AppState.probe,
+        webglReady: !!(window.Globe3D && window.Globe3D.isReady()),
+        loadedFrom: LOADED_FROM
+      };
+    },
+    samplePoint(lon, lat) {
+      return {
+        ssta: sstaField(lon, lat, AppState.oni, AppState.season),
+        precipPct: precipField(lon, lat, AppState.oni, AppState.season),
+        slp: slpField(lon, lat, AppState.oni, AppState.season),
+        wind: windField(lon, lat, AppState.oni, AppState.season),
+        location: findLocationInfo(lon, lat)
+      };
+    },
+    setONI(v) { setONI(v, true); },
+    setSeason(s) { AppState.season = s; document.getElementById('seasonSelect').value = s; scheduleRender(true); },
+    setLayer(name, checked) {
+      if (!(name in AppState.layers)) return;
+      AppState.layers[name] = !!checked;
+      const idMap = { ssta: 'chkSsta', precip: 'chkPrecip', wind: 'chkWind', slp: 'chkSlp', impact: 'chkImpact' };
+      document.getElementById(idMap[name]).checked = !!checked;
+      refreshRasterCanvases(); syncAllSeries();
+      if (window.Globe3D) window.Globe3D.updateLayers(AppState.layers);
+    },
+    switchCenterLon(lon) { switchCenterLon(lon); document.getElementById('centerLonSelect').value = String(lon); },
+    reset() { AppState.oni = 0; scheduleRender(true); resetMapView(); },
+    chartInstance() { return chart; }
+  };
+}
+
+async function bootSimulator() {
+  try {
+    setBootStatus('正在加载 ECharts 5.5.1 核心库（内置多 CDN 自动回退）…');
+    LOADED_FROM.echarts = await loadFirstFromMirrors(
+      CDN_SOURCES.echarts5, () => typeof window.echarts !== 'undefined', 'ECharts 5.5.1', 13000
+    );
+
+    setBootStatus('正在并行加载官方世界地图 world.js 与 Three.js 3D 引擎…');
+    const mapPromise = loadWorldMapData();
+    const threePromise = loadFirstFromMirrors(
+      CDN_SOURCES.three, () => typeof window.THREE !== 'undefined', 'Three.js 3D 引擎', 11000
+    ).then(u => { LOADED_FROM.three = u; return true; }).catch(err => {
+      console.warn('Three.js 未能加载，自动降级为纯 2D 模式：', err);
+      return false;
+    });
+
+    await mapPromise;
+    const threeOk = await threePromise;
+
+    setBootStatus('数据与引擎就绪，正在构建气象场与可视化图层…');
+    AppState.baseGeoJSON = getDecodedWorldGeoJSON();
+    initChart2D();
+
+    if (threeOk) {
+      const ok3d = window.Globe3D.init(AppState.baseGeoJSON);
+      if (!ok3d) document.getElementById('globeFallback').style.display = 'flex';
+    } else {
+      document.getElementById('globeFallback').style.display = 'flex';
+      document.getElementById('globeFallback').innerHTML = 'Three.js CDN 暂不可用。<br>2D 世界地图的全部模拟、图层与探针功能均可正常使用。';
+    }
+
+    performUpdate(); // 同步初始中性状态到 3D 与数值面板
+    exposeDebugAPI();
+    const testSummary = runScientificSelfTest();
+    console.log('[ENSO 自检] 通过 ' + testSummary.passCount + ' 项，失败 ' + testSummary.failCount + ' 项，投影像素比 =', testSummary.projectionDegreeRatio);
+
+    document.getElementById('bootOverlay').classList.add('hidden');
+  } catch (err) {
+    console.error('启动失败：', err);
+    setBootStatus('初始化失败：' + err.message + '。请确认当前电脑可以访问外网 CDN（fastly.jsdelivr.net / unpkg.com / cdnjs.cloudflare.com / npmmirror），然后点击下方按钮重试。');
+    const sp = document.getElementById('bootSpinner');
+    if (sp) sp.style.display = 'none';
+    document.getElementById('bootRetryBtn').style.display = 'inline-block';
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bootSimulator);
+} else {
+  bootSimulator();
+}
+
+</script>
+</body>
+</html>
